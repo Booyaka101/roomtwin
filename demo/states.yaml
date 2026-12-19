@@ -1,3 +1,6 @@
+sun.sun:
+  state: above_horizon
+  attributes: { friendly_name: Daylight (Sun), elevation: 35 }
 light.stairs_light:
   attributes: { friendly_name: Stairs light }
 cover.playroom_blind:

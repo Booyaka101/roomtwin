@@ -10,7 +10,12 @@ interface Binding {
 }
 
 interface DemoFile {
-  config: { lights?: Binding[]; pins?: Binding[] } & Record<string, unknown>;
+  config: {
+    ambient?: { entity: string };
+    views?: { icon?: string }[];
+    lights?: Binding[];
+    pins?: Binding[];
+  } & Record<string, unknown>;
   states: StateOverrides;
   yaml: string;
 }
@@ -62,6 +67,32 @@ class DemoStateIcon extends HTMLElement {
           svg { display: block; width: var(--mdc-icon-size, 24px); height: var(--mdc-icon-size, 24px); fill: currentColor; }
         </style>
         ${iconSvg(iconFor(this._stateObj, this._icon))}`,
+      root,
+    );
+  }
+}
+
+class DemoIcon extends HTMLElement {
+  private _icon?: string;
+  set icon(value: string | undefined) {
+    this._icon = value;
+    this.draw();
+  }
+  get icon(): string | undefined {
+    return this._icon;
+  }
+  connectedCallback(): void {
+    this.draw();
+  }
+  private draw(): void {
+    const name = this._icon ?? this.getAttribute("icon") ?? "";
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    render(
+      html`<style>
+          :host { display: inline-flex; align-items: center; justify-content: center; }
+          svg { display: block; width: var(--mdc-icon-size, 24px); height: var(--mdc-icon-size, 24px); fill: currentColor; }
+        </style>
+        ${name && icons[name] ? iconSvg(name) : nothing}`,
       root,
     );
   }
@@ -150,6 +181,32 @@ function controls(home: SimHome, stateObj: HassEntity, detailed: boolean) {
       <button aria-label="Raise the target" @click=${() => nudge(0.5)}>+</button>
     </span>`;
   }
+  if (domain === "sun") {
+    const day = stateObj.state === "above_horizon";
+    const elev = typeof stateObj.attributes.elevation === "number" ? stateObj.attributes.elevation : day ? 35 : -12;
+    return html`<button
+        class=${day ? "on" : ""}
+        @click=${() => home.set(id, day ? "below_horizon" : "above_horizon", { elevation: day ? -12 : 35 })}
+      >
+        ${day ? "Night" : "Day"}
+      </button>
+      ${detailed
+        ? html`<label class="slider"
+            >Sun elevation (${Math.round(elev)}°)
+            <input
+              type="range"
+              min="-15"
+              max="45"
+              step="1"
+              .value=${String(elev)}
+              @input=${(e: Event) => {
+                const next = Number((e.target as HTMLInputElement).value);
+                home.set(id, next >= 0 ? "above_horizon" : "below_horizon", { elevation: next });
+              }}
+            />
+          </label>`
+        : nothing}`;
+  }
   if (domain === "scene" || domain === "script") return html`<button @click=${() => call(domain, "turn_on")}>Run</button>`;
   if (domain === "button" || domain === "input_button") return html`<button @click=${() => call(domain, "press")}>Press</button>`;
   return nothing;
@@ -204,6 +261,7 @@ async function main(): Promise<void> {
     );
     icons = iconFile;
     customElements.define("ha-state-icon", DemoStateIcon);
+    customElements.define("ha-icon", DemoIcon);
     customElements.define("ha-card", DemoCard);
     customElements.define("ha-alert", DemoAlert);
     await import(/* the real card, as HACS installs it */ new URL("roomtwin-card.js", import.meta.url).href);
@@ -221,7 +279,8 @@ function start({ config, states, yaml }: DemoFile, slot: HTMLElement): void {
 
   const bindings = [...(config.lights ?? []), ...(config.pins ?? [])];
   const iconOf = (stateObj: HassEntity) => iconFor(stateObj, bindings.find((b) => b.entity === stateObj.entity_id)?.icon);
-  const home = new SimHome(bindings.map((b) => b.entity), states, (hass) => {
+  const entityIds = [...(config.ambient ? [config.ambient.entity] : []), ...bindings.map((b) => b.entity)];
+  const home = new SimHome(entityIds, states, (hass) => {
     card.hass = hass;
     draw();
   });

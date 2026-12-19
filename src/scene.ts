@@ -150,6 +150,7 @@ export class RoomScene {
   mesh: SplatMesh | null = null;
   onRender?: () => void;
   onContextLost?: () => void;
+  onUserMove?: () => void;
   renders = 0;
 
   private readonly scene = new THREE.Scene();
@@ -172,6 +173,7 @@ export class RoomScene {
   private disposed = false;
   private flight: Flight | null = null;
   private flightStart = 0;
+  private ceilingFlight: { from: number; to: number; final: number | undefined; start: number; ms: number } | null = null;
   private marked: { flight: Flight; start: number } | null = null;
 
   constructor(container: HTMLElement) {
@@ -200,14 +202,21 @@ export class RoomScene {
     // OrbitControls turns a full canvas height of drag into a full turn, far too fast on a short card.
     this.controls.rotateSpeed = 0.4;
     this.controls.addEventListener("change", () => this.requestRender());
-    this.controls.addEventListener("start", () => (this.flight = null));
+    this.controls.addEventListener("start", () => {
+      this.flight = null;
+      this.onUserMove?.();
+    });
     // OrbitControls fires no "start" for the keyboard. Added first so the pan applies from where the flight left off.
     canvas.addEventListener("keydown", (e) => {
-      if (e.key.startsWith("Arrow")) this.flight = null;
+      if (e.key.startsWith("Arrow")) {
+        this.flight = null;
+        this.onUserMove?.();
+      }
       // Ctrl and minus is the browser's own zoom.
       if (!["+", "=", "-", "_"].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
       e.preventDefault();
       this.flight = null;
+      this.onUserMove?.();
       if (e.key === "-" || e.key === "_") this.controls.dollyOut(KEY_ZOOM);
       else this.controls.dollyIn(KEY_ZOOM);
     });
@@ -271,9 +280,33 @@ export class RoomScene {
     this.requestRender();
   }
 
-  /** Hides everything more than `height` above the floor, or nothing when undefined. */
-  setCeilingCut(height: number | undefined): void {
-    this.ceilingHeight = height;
+  /** The target ceiling cut height currently active (including any in-flight glide destination). */
+  currentCeilingCut(): number | undefined {
+    return this.ceilingFlight ? this.ceilingFlight.final : this.ceilingHeight;
+  }
+
+  /** Hides everything more than `height` above the floor, or nothing when undefined. Optionally eases over GLIDE_MS. */
+  setCeilingCut(height: number | undefined, animate = false): void {
+    if (!animate || !this.mesh || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.ceilingFlight = null;
+      this.ceilingHeight = height;
+      this.updateCeiling();
+      this.requestRender();
+      return;
+    }
+    if (!this.ceilingFlight && height === this.ceilingHeight) return;
+    const top = Math.max(this.roomBounds().max.y + this.roomExtent() * 0.05, 0.1);
+    const from = this.ceilingHeight ?? top;
+    const to = height ?? top;
+    if (Math.abs(from - to) < 1e-4) {
+      this.ceilingFlight = null;
+      this.ceilingHeight = height;
+      this.updateCeiling();
+      this.requestRender();
+      return;
+    }
+    this.ceilingFlight = { from, to, final: height, start: performance.now(), ms: GLIDE_MS };
+    this.ceilingHeight = from;
     this.updateCeiling();
     this.requestRender();
   }
@@ -587,11 +620,21 @@ export class RoomScene {
     if (!this.active || this.disposed) return;
     this.pending = false;
     if (this.flight?.pose(performance.now() - this.flightStart, this.camera.position, this.controls.target)) this.flight = null;
+    if (this.ceilingFlight) {
+      const t = Math.min(1, Math.max(0, (performance.now() - this.ceilingFlight.start) / this.ceilingFlight.ms));
+      if (t >= 1) {
+        this.ceilingHeight = this.ceilingFlight.final;
+        this.ceilingFlight = null;
+      } else {
+        this.ceilingHeight = lerp(this.ceilingFlight.from, this.ceilingFlight.to, easeInOut(t));
+      }
+      this.updateCeiling();
+    }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.renders++;
     this.onRender?.();
-    if (this.flight) this.requestRender();
+    if (this.flight || this.ceilingFlight) this.requestRender();
   };
 
   dispose(): void {

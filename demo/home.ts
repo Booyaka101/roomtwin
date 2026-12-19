@@ -106,6 +106,9 @@ export function guessEntity(entityId: string, now = new Date().toISOString()): H
   } else if (domain === "climate") {
     state = "heat";
     Object.assign(attributes, { current_temperature: 20.5, temperature: 21, min_temp: 7, max_temp: 35 });
+  } else if (domain === "sun") {
+    state = "above_horizon";
+    Object.assign(attributes, { elevation: 35 });
   }
   return { entity_id: entityId, state, attributes, last_changed: now, last_updated: now };
 }
@@ -121,6 +124,11 @@ export function formatState(stateObj: HassEntity): string {
   if (domain === "binary_sensor") {
     const [on, off] = BINARY_TEXT[String(attributes.device_class)] ?? ["On", "Off"];
     return state === "on" ? on : off;
+  }
+  if (domain === "sun") {
+    const label = state === "above_horizon" ? "Daytime" : "Night";
+    const elev = attributes.elevation;
+    return typeof elev === "number" && Number.isFinite(elev) ? `${label} (${Math.round(elev)}°)` : label;
   }
   if (/^\d{4}-\d\d-\d\dT/.test(state)) return `Last run ${new Date(state).toLocaleTimeString()}`;
   return titleCase(state);

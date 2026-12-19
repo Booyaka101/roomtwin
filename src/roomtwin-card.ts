@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
 import * as THREE from "three";
-import { aspectRatio, bindingRefs, parseConfig, type BindingRef, type RoomTwinConfig } from "./config";
+import { aspectRatio, bindingRefs, effectiveCeilingCut, parseConfig, resolveViewTarget, viewIndexForKey, type BindingRef, type RoomTwinConfig } from "./config";
 import { canSave, dashboardUrlPath, saveCard, viewPath } from "./dashboard";
 import { toCardConfig, toYaml, type HelperDetail, type RoomTwinEditor, type Selected } from "./editor";
 import type { HassEntity, HomeAssistant } from "./hass";
@@ -57,6 +57,7 @@ export class RoomTwinCard extends LitElement {
     _hint: { state: true },
     _selected: { state: true },
     _defer: { state: true },
+    _activeView: { state: true },
   };
 
   /** Set by HA in dashboard edit mode and in the card editor, where HA owns the config being edited. */
@@ -80,6 +81,9 @@ export class RoomTwinCard extends LitElement {
   private userLoaded = false;
   // The editor's selection, ringed on the stage.
   private _selected: Selected | null = null;
+  // Currently active viewpoint pill: "default" for the card's camera, preset index, or null after manual orbit.
+  private _activeView: "default" | number | null = "default";
+  private lastApplied?: RoomTwinConfig;
   private hintTimer?: ReturnType<typeof setTimeout>;
 
   private scene?: RoomScene;
@@ -165,7 +169,12 @@ export class RoomTwinCard extends LitElement {
     this.scene?.showHelper(null);
     if (this.scene?.mesh && this.loadKey(this._config) === this.loadedKey) {
       // Only move the camera when the saved view changed, not on every edit to the rest.
-      this.applyConfig(this._config, JSON.stringify(old?.camera) !== JSON.stringify(this._config.camera) ? "glide" : null);
+      const cameraChanged = JSON.stringify(old?.camera) !== JSON.stringify(this._config.camera);
+      if (cameraChanged) this._activeView = "default";
+      else if (typeof this._activeView === "number" && this._activeView >= (this._config.views?.length ?? 0)) {
+        this._activeView = null;
+      }
+      this.applyConfig(this._config, cameraChanged ? "glide" : null);
     }
   }
 
@@ -181,6 +190,7 @@ export class RoomTwinCard extends LitElement {
       old.locale !== hass.locale ||
       old.formatEntityState !== hass.formatEntityState ||
       old.user !== hass.user ||
+      (config.ambient !== undefined && old.states[config.ambient.entity] !== hass.states[config.ambient.entity]) ||
       refsOf(config).some((p) => old.states[p.entity] !== hass.states[p.entity]);
     if (changed) {
       if (this.lights?.applyStates(hass.states)) this.scene?.requestRender();
@@ -308,6 +318,7 @@ export class RoomTwinCard extends LitElement {
     this.scene = undefined;
     this.pinPointer = undefined;
     this.loadedKey = "";
+    this.lastApplied = undefined;
     this._status = { kind: "loading", progress: 0 };
   }
 
@@ -367,6 +378,9 @@ export class RoomTwinCard extends LitElement {
       const scene = (this.scene = new RoomScene(host));
       scene.onRender = () => this.positionPins();
       scene.onContextLost = () => this.onContextLost(config);
+      scene.onUserMove = () => {
+        if (this._activeView !== null) this._activeView = null;
+      };
       scene.resize(host.clientWidth, host.clientHeight);
       this.updateActive();
       const result = await scene.load(config.splat, {
@@ -376,6 +390,7 @@ export class RoomTwinCard extends LitElement {
       });
       this._warning = result.warning ?? "";
       this.lights = new LightRig(scene.mesh!);
+      this._activeView = "default";
       this.applyConfig(this.shown ?? config, "enter");
       this._status = { kind: "ready" };
     } catch (err) {
@@ -412,10 +427,16 @@ export class RoomTwinCard extends LitElement {
   private applyConfig(config: RoomTwinConfig, motion: Motion | null): void {
     const scene = this.scene;
     if (!scene?.mesh || !this.lights) return;
+    if (typeof this._activeView === "number" && this._activeView >= (config.views?.length ?? 0)) {
+      this._activeView = null;
+    }
     const view = motion ? config.camera : scene.currentView();
+    const ceilingCut = motion ? config.ceiling_cut : effectiveCeilingCut(config, this._activeView, this.lastApplied);
+    this.lastApplied = config;
     scene.setOrientation(config.up, config.floor);
-    scene.setCeilingCut(config.ceiling_cut);
+    scene.setCeilingCut(ceilingCut);
     scene.setLodScale(config.lod_scale);
+    this.lights.setAmbient(config.ambient);
     this.lights.setBindings(config.lights);
     this.lights.applyStates(this._hass?.states ?? {});
     // Editing mid-flight leaves the flight to land.
@@ -630,15 +651,32 @@ export class RoomTwinCard extends LitElement {
     },
   };
 
+  private selectView(selection: "default" | number): void {
+    const config = this.shown;
+    if (!config || !this.scene) return;
+    const target = resolveViewTarget(config, selection);
+    this._activeView = selection;
+    this.scene.setCeilingCut(target.ceiling_cut, true);
+    this.scene.setView(target.camera, "glide");
+  }
+
   private resetView(): void {
-    this.scene?.setView(this.shown?.camera, "glide");
+    this.selectView("default");
   }
 
   private onStageKey(e: KeyboardEvent): void {
     if (this._editing) this.editor?.handleKey(e);
-    if (e.key !== "Home") return;
-    e.preventDefault();
-    this.resetView();
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Home") {
+      e.preventDefault();
+      this.resetView();
+      return;
+    }
+    const index = viewIndexForKey(e.key, this.shown?.views?.length ?? 0);
+    if (index !== undefined) {
+      e.preventDefault();
+      this.selectView(index);
+    }
   }
 
   private onStageDown(e: PointerEvent): void {
@@ -719,9 +757,41 @@ export class RoomTwinCard extends LitElement {
 
   private getRoomHeight = () => this.scene!.roomBounds().max.y;
 
+  private getCeilingCut = () => this.scene?.currentCeilingCut();
+
   private onHelper(e: CustomEvent<HelperDetail>): void {
     this.scene?.showHelper(e.detail.anchor, e.detail.radius, e.detail.end);
     this._selected = e.detail.selected;
+  }
+
+  private onPreviewView(e: CustomEvent<number>): void {
+    this.selectView(e.detail);
+  }
+
+  private renderViews(config: RoomTwinConfig) {
+    if (!config.views?.length) return nothing;
+    return html`<div class="views" role="toolbar" aria-label="Camera views" @pointerdown=${(e: Event) => e.stopPropagation()}>
+      <button
+        class=${this._activeView === "default" ? "view active" : "view"}
+        aria-pressed=${String(this._activeView === "default")}
+        title="Default view (Home)"
+        @click=${() => this.selectView("default")}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_HOME}></path></svg>
+        <span>Home</span>
+      </button>
+      ${config.views.map(
+        (view, i) => html`<button
+          class=${this._activeView === i ? "view active" : "view"}
+          aria-pressed=${String(this._activeView === i)}
+          title=${i < 9 ? `${view.name} (${i + 1})` : view.name}
+          @click=${() => this.selectView(i)}
+        >
+          ${view.icon ? html`<ha-icon .icon=${view.icon}></ha-icon>` : nothing}
+          <span>${view.name}</span>
+        </button>`,
+      )}
+    </div>`;
   }
 
   private renderPin(pin: BindingRef, i: number, hass: HomeAssistant) {
@@ -786,9 +856,10 @@ export class RoomTwinCard extends LitElement {
     const hass = this._hass;
     if (!config) return nothing;
     const ready = this._status.kind === "ready";
+    const hasViews = ready && !!config.views?.length;
     return html`<ha-card>
       <div
-        class="stage ${ready ? "ready" : ""} ${this._editing ? "editing" : ""}"
+        class="stage ${ready ? "ready" : ""} ${this._editing ? "editing" : ""} ${hasViews ? "has-views" : ""}"
         style="aspect-ratio: ${aspectRatio(config.aspect_ratio)}"
         @wheel=${this.onStageWheel}
       >
@@ -836,6 +907,7 @@ export class RoomTwinCard extends LitElement {
         ${ready && this._editing
           ? html`<div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_PENCIL}></path></svg>Editing</div>`
           : nothing}
+        ${ready ? this.renderViews(config) : nothing}
       </div>
       ${this._warning ? html`<ha-alert alert-type="warning">${this._warning}</ha-alert>` : nothing}
       ${this._draft && hass && ready
@@ -847,9 +919,11 @@ export class RoomTwinCard extends LitElement {
             .save=${!this.preview && this.rawConfig && canSave(hass, dashboardUrlPath(location.pathname)) ? this.saveDraft : undefined}
             .getView=${this.getView}
             .getRoomHeight=${this.getRoomHeight}
+            .getCeilingCut=${this.getCeilingCut}
             @draft-changed=${this.onDraft}
             @draft-discarded=${this.onDiscard}
             @helper-changed=${this.onHelper}
+            @preview-view=${this.onPreviewView}
             @editor-closed=${this.closeEditor}
           ></roomtwin-editor>`
         : nothing}
@@ -923,6 +997,74 @@ export class RoomTwinCard extends LitElement {
     }
     .hint:empty {
       opacity: 0;
+    }
+    .has-views .hint {
+      bottom: 58px;
+    }
+    .views {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: calc(100% - 24px);
+      padding: 4px;
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: var(--roomtwin-pin-background, rgba(18, 20, 26, 0.75));
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      -webkit-backdrop-filter: blur(10px) saturate(1.4);
+      backdrop-filter: blur(10px) saturate(1.4);
+      overflow-x: auto;
+      scrollbar-width: none;
+      animation: fade-in 0.4s ease 0.3s backwards;
+    }
+    .views::-webkit-scrollbar {
+      display: none;
+    }
+    .view {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 15px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--roomtwin-pin-text-color, #fff);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      --mdc-icon-size: 16px;
+      transition:
+        background-color 0.2s,
+        border-color 0.2s,
+        transform 0.15s;
+    }
+    .view:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .view:active {
+      transform: scale(0.95);
+    }
+    .view:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+    .view.active {
+      background: color-mix(in srgb, var(--primary-color, #03a9f4) 28%, rgba(255, 255, 255, 0.08));
+      border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 75%, transparent);
+    }
+    .view svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+      flex: none;
     }
     /* Placement assumes the icon comes first, so right-to-left text only flips inside a label. */
     .pins {
@@ -1254,7 +1396,8 @@ export class RoomTwinCard extends LitElement {
     }
     @media (forced-colors: active) {
       .pin.active .bubble,
-      .bar > div {
+      .bar > div,
+      .view.active {
         forced-color-adjust: none;
         background: Highlight;
         color: HighlightText;
@@ -1264,6 +1407,7 @@ export class RoomTwinCard extends LitElement {
       .face,
       .glyph,
       .tools,
+      .views,
       .badge,
       .bar > div::after {
         animation: none;
@@ -1276,7 +1420,8 @@ export class RoomTwinCard extends LitElement {
       .face,
       .hint,
       .bar > div,
-      .tools button {
+      .tools button,
+      .view {
         transition: none;
       }
     }

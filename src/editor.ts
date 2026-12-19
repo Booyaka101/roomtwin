@@ -1,6 +1,21 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { live } from "lit/directives/live.js";
-import { ENTITY_ID, ICON, LIGHT_DEFAULTS, bindingRefs, type BindingRef, type CameraView, type LightBinding, type PinBinding, type RoomTwinConfig, type Vec3 } from "./config";
+import {
+  AMBIENT_DEFAULTS,
+  ENTITY_ID,
+  ICON,
+  LIGHT_DEFAULTS,
+  MAX_VIEWS,
+  bindingRefs,
+  type AmbientConfig,
+  type BindingRef,
+  type CameraPreset,
+  type CameraView,
+  type LightBinding,
+  type PinBinding,
+  type RoomTwinConfig,
+  type Vec3,
+} from "./config";
 import { SaveError } from "./dashboard";
 import { domainOf, type HomeAssistant } from "./hass";
 
@@ -10,6 +25,8 @@ const MDI_LIGHTBULB =
   "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z";
 const MDI_MAP_MARKER =
   "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z";
+const MDI_CAMERA =
+  "M4,4H7L9,2H15L17,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9Z";
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -127,9 +144,33 @@ function yamlLines(value: unknown, indent: string): string[] {
 
 /** The card config as the dashboard should store it, leaving out options that are at their default. */
 export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
-  const { type, splat, up, floor, ceiling_cut, aspect_ratio, lod, lod_scale, occlude_pins, camera, lights, pins, ...rest } = config;
+  const { type, splat, up, floor, ceiling_cut, aspect_ratio, lod, lod_scale, occlude_pins, camera, ambient, views, lights, pins, ...rest } = config;
   // Only the card's own numbers pick up float noise from sliders and taps. Actions and other cards' options stay exact.
   const point = (v: Vec3) => v.map((n) => round(n));
+  const serializedAmbient = ambient
+    ? {
+        entity: ambient.entity,
+        night_dim: round(ambient.night_dim) === AMBIENT_DEFAULTS.night_dim ? undefined : round(ambient.night_dim),
+        day_dim: round(ambient.day_dim) === AMBIENT_DEFAULTS.day_dim ? undefined : round(ambient.day_dim),
+        min_lux:
+          ambient.min_lux === undefined || round(ambient.min_lux) === AMBIENT_DEFAULTS.min_lux
+            ? undefined
+            : round(ambient.min_lux),
+        max_lux:
+          ambient.max_lux === undefined || round(ambient.max_lux) === AMBIENT_DEFAULTS.max_lux
+            ? undefined
+            : round(ambient.max_lux),
+      }
+    : undefined;
+  const serializedViews = views?.length
+    ? views.map((v) => ({
+        name: v.name,
+        icon: v.icon,
+        position: point(v.position),
+        target: point(v.target),
+        ceiling_cut: v.ceiling_cut === undefined ? undefined : round(v.ceiling_cut),
+      }))
+    : undefined;
   const ordered = {
     type,
     splat,
@@ -141,6 +182,8 @@ export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
     lod_scale: lod_scale === 1 ? undefined : round(lod_scale),
     occlude_pins: occlude_pins ? true : undefined,
     camera: camera && { position: point(camera.position), target: point(camera.target) },
+    ambient: serializedAmbient,
+    views: serializedViews,
     lights: lights.length
       ? lights.map((b) => ({ ...b, anchor: point(b.anchor), end: b.end ? point(b.end) : undefined, radius: round(b.radius), soft_edge: round(b.soft_edge), off_dim: round(b.off_dim) }))
       : undefined,
@@ -216,6 +259,24 @@ export function followSelection(selected: Selected | null, before: RoomTwinConfi
   return landed && landed.entity === was.entity && !list.includes(landed) ? selected : null;
 }
 
+/** Updates only `position` and `target` on a saved preset, preserving its name, icon, and ceiling_cut. */
+export function patchViewAngle(views: CameraPreset[], index: number, view: CameraView): CameraPreset[] {
+  return views.map((preset, i) => (i === index ? { ...preset, position: view.position, target: view.target } : preset));
+}
+
+/** Keeps a selected camera preset aligned across undo/redo when views are added, reordered, or edited. */
+export function followViewSelection(selected: number | null, before: RoomTwinConfig, after: RoomTwinConfig): number | null {
+  if (selected === null) return null;
+  const list = before.views ?? [];
+  const next = after.views ?? [];
+  const was = list[selected];
+  if (!was) return null;
+  const moved = next.indexOf(was);
+  if (moved >= 0) return moved;
+  const landed = next[selected];
+  return landed && !list.includes(landed) ? selected : null;
+}
+
 export interface HelperDetail {
   anchor: Vec3 | null;
   radius: number;
@@ -235,8 +296,10 @@ export class RoomTwinEditor extends LitElement {
     dirty: { attribute: false },
     getView: { attribute: false },
     getRoomHeight: { attribute: false },
+    getCeilingCut: { attribute: false },
     save: { attribute: false },
     _selected: { state: true },
+    _selectedView: { state: true },
     _pending: { state: true },
     _floorPoints: { state: true },
     _stretching: { state: true },
@@ -248,6 +311,8 @@ export class RoomTwinEditor extends LitElement {
     _history: { state: true },
     _future: { state: true },
     _typing: { state: true },
+    _viewTyping: { state: true },
+    _ambientTyping: { state: true },
   };
 
   hass!: HomeAssistant;
@@ -257,7 +322,10 @@ export class RoomTwinEditor extends LitElement {
   getView!: () => CameraView;
   /** Height of the room's top above the floor, from the splat itself. */
   getRoomHeight!: () => number;
+  /** Currently active ceiling cut in the live scene (from either the card or an active view preset). */
+  getCeilingCut?: () => number | undefined;
   private _selected: Selected | null = null;
+  private _selectedView: number | null = null;
   private _pending: Vec3 | null = null;
   private _floorPoints: Vec3[] | null = null;
   // While setting a capsule light's far end with a stage tap.
@@ -273,6 +341,8 @@ export class RoomTwinEditor extends LitElement {
   private _future: RoomTwinConfig[] = [];
   /** Text as typed, so a live update can't strip a trailing space or an icon name that isn't finished. */
   private _typing: { for: Selected; key: "name" | "icon"; value: string } | null = null;
+  private _viewTyping: { index: number; key: "name" | "icon"; value: string } | null = null;
+  private _ambientTyping: string | null = null;
   // A slider drag is one step to undo, not one per pixel.
   private dragging = "";
   // Sorted when the entity picker opens, not on every state update while it's open.
@@ -300,7 +370,7 @@ export class RoomTwinEditor extends LitElement {
     const command = e.ctrlKey || e.metaKey;
     // Layouts without Latin letters, like Cyrillic, still mean Ctrl+Z by the key where Z would be.
     const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace(/^Key/, "").toLowerCase();
-    if (e.key === "Escape" && (this._selected || this._pending || this._floorPoints || this._stretching)) {
+    if (e.key === "Escape" && (this._selected || this._selectedView !== null || this._pending || this._floorPoints || this._stretching)) {
       e.preventDefault();
       e.stopPropagation();
       this.endTask();
@@ -314,9 +384,10 @@ export class RoomTwinEditor extends LitElement {
     } else if (command && letter === "z") {
       e.preventDefault();
       this.undo();
-    } else if ((e.key === "Delete" || e.key === "Backspace") && this._selected && !typing) {
+    } else if ((e.key === "Delete" || e.key === "Backspace") && (this._selected || this._selectedView !== null) && !typing) {
       e.preventDefault();
-      this.removeSelected();
+      if (this._selected) this.removeSelected();
+      else this.removeSelectedView();
     }
   };
 
@@ -375,12 +446,14 @@ export class RoomTwinEditor extends LitElement {
 
   private clearTask(): void {
     this._selected = null;
+    this._selectedView = null;
     this._pending = null;
     this._floorPoints = null;
     this._stretching = false;
     this._entity = "";
     this._message = "";
     this._typing = null;
+    this._viewTyping = null;
     this.dragging = "";
   }
 
@@ -474,10 +547,13 @@ export class RoomTwinEditor extends LitElement {
     const before = this.config;
     this.dragging = "";
     this._typing = null;
+    this._viewTyping = null;
+    this._ambientTyping = null;
     this._message = "";
     this.show(config);
     // Undoing a removal shifts the indexes, so the selection follows the binding itself.
     this._selected = followSelection(this._selected, before, config);
+    this._selectedView = followViewSelection(this._selectedView, before, config);
   }
 
   private endDrag(): void {
@@ -517,6 +593,201 @@ export class RoomTwinEditor extends LitElement {
     this.endTask();
     if (kind === "light") this.commit({ ...this.config, lights: this.config.lights.filter((_, i) => i !== index) });
     else this.commit({ ...this.config, pins: this.config.pins.filter((_, i) => i !== index) });
+  }
+
+  private selectView(index: number): void {
+    this.clearTask();
+    this._selectedView = index;
+  }
+
+  private selectedViewPreset(): CameraPreset | undefined {
+    if (this._selectedView === null) return undefined;
+    return this.config.views?.[this._selectedView];
+  }
+
+  private withView(index: number, patch: Partial<CameraPreset>): RoomTwinConfig {
+    const views = (this.config.views ?? []).map((v, i) => (i === index ? { ...v, ...patch } : v));
+    return { ...this.config, views };
+  }
+
+  private saveCurrentView(): void {
+    const existing = this.config.views ?? [];
+    if (existing.length >= MAX_VIEWS) return;
+    const { position, target } = this.getView();
+    const activeCut = this.getCeilingCut ? this.getCeilingCut() : this.config.ceiling_cut;
+    const preset: CameraPreset = {
+      name: `View ${existing.length + 1}`,
+      position,
+      target,
+      ...(activeCut !== undefined ? { ceiling_cut: activeCut } : {}),
+    };
+    this.clearTask();
+    this.commit({ ...this.config, views: [...existing, preset] });
+    this._selectedView = existing.length;
+    this.refocus = "field";
+  }
+
+  private updateSelectedViewAngle(): void {
+    if (this._selectedView === null || !this.config.views) return;
+    this.commit({ ...this.config, views: patchViewAngle(this.config.views, this._selectedView, this.getView()) });
+    this._message = "Updated this view's camera angle.";
+  }
+
+  private moveSelectedView(delta: -1 | 1): void {
+    if (this._selectedView === null || !this.config.views) return;
+    const from = this._selectedView;
+    const to = from + delta;
+    if (to < 0 || to >= this.config.views.length) return;
+    const views = [...this.config.views];
+    [views[from], views[to]] = [views[to], views[from]];
+    this._selectedView = to;
+    this.commit({ ...this.config, views });
+  }
+
+  private removeSelectedView(): void {
+    if (this._selectedView === null || !this.config.views) return;
+    const index = this._selectedView;
+    const next = this.config.views.filter((_, i) => i !== index);
+    this.endTask();
+    this.commit({ ...this.config, views: next.length ? next : undefined });
+  }
+
+  private previewSelectedView(): void {
+    if (this._selectedView === null) return;
+    this.dispatchEvent(new CustomEvent<number>("preview-view", { detail: this._selectedView }));
+  }
+
+  private defaultAmbientEntity(): string {
+    if ("sun.sun" in this.hass.states) return "sun.sun";
+    const lux = Object.values(this.hass.states).find(
+      (s) => domainOf(s.entity_id) === "sensor" && s.attributes.device_class === "illuminance",
+    );
+    return lux?.entity_id ?? "sun.sun";
+  }
+
+  private ambientCandidates(): string[] {
+    const ids = Object.keys(this.hass.states).filter((id) => {
+      const domain = domainOf(id);
+      return domain === "sun" || domain === "sensor";
+    });
+    return ids.sort((a, b) => (a === "sun.sun" ? -1 : b === "sun.sun" ? 1 : a.localeCompare(b)));
+  }
+
+  private toggleAmbient(enabled: boolean): void {
+    this._ambientTyping = null;
+    if (!enabled) {
+      this.commit({ ...this.config, ambient: undefined });
+      return;
+    }
+    this.commit({
+      ...this.config,
+      ambient: { entity: this.defaultAmbientEntity(), ...AMBIENT_DEFAULTS },
+    });
+  }
+
+  private withAmbient(patch: Partial<AmbientConfig>): RoomTwinConfig {
+    if (!this.config.ambient) return this.config;
+    return { ...this.config, ambient: { ...this.config.ambient, ...patch } };
+  }
+
+  private ambientEntityField(ambient: AmbientConfig) {
+    const onCommit = (raw: string) => {
+      const value = raw.trim();
+      if (!ENTITY_ID.test(value)) return;
+      this._message = "";
+      this.commit(this.withAmbient({ entity: value }), "ambient:entity");
+    };
+    if (customElements.get("ha-entity-picker")) {
+      return html`<label class="slider"
+        ><span>Daylight entity</span
+        ><ha-entity-picker
+          .hass=${this.hass}
+          .value=${ambient.entity}
+          .includeDomains=${["sun", "sensor"]}
+          label="Daylight entity"
+          allow-custom-entity
+          @value-changed=${(e: CustomEvent<{ value: string }>) => {
+            if (e.detail.value) onCommit(e.detail.value);
+          }}
+        ></ha-entity-picker
+      ></label>`;
+    }
+    const typed = this._ambientTyping ?? ambient.entity;
+    const candidates = this.ambientCandidates();
+    return html`<label class="slider"
+        ><span>Daylight entity</span
+        ><input
+          list="ambient-entities"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="sun.sun"
+          .value=${live(typed)}
+          @input=${(e: Event) => {
+            const value = (e.target as HTMLInputElement).value;
+            this._ambientTyping = value;
+            onCommit(value);
+          }}
+          @change=${(e: Event) => {
+            const value = (e.target as HTMLInputElement).value.trim();
+            this.endDrag();
+            if (!ENTITY_ID.test(value)) {
+              this._message = `${value || "That"} is not an entity id. Use sun.sun or a sensor like sensor.room_lux.`;
+              this._ambientTyping = null;
+              return;
+            }
+            this._ambientTyping = null;
+          }}
+        /></label
+      ><datalist id="ambient-entities">
+        ${candidates.map((id) => {
+          const name = this.hass.states[id]?.attributes.friendly_name ?? "";
+          return html`<option value=${id}>${name}</option>`;
+        })}
+      </datalist>`;
+  }
+
+  private viewIconField(index: number, preset: CameraPreset) {
+    const commit = (value: string) => this.commit(this.withView(index, { icon: value.trim() || undefined }), `view-icon:${index}`);
+    if (customElements.get("ha-icon-picker")) {
+      return html`<label class="slider"
+        ><span>Icon</span
+        ><ha-icon-picker
+          .value=${preset.icon ?? ""}
+          label="Icon"
+          @value-changed=${(e: CustomEvent<{ value: string }>) => commit(e.detail.value)}
+        ></ha-icon-picker
+      ></label>`;
+    }
+    const typed = this._viewTyping?.index === index && this._viewTyping.key === "icon" ? this._viewTyping.value : undefined;
+    return html`<label class="slider"
+      ><span>Icon</span
+      ><input
+        .value=${live(typed ?? preset.icon ?? "")}
+        placeholder="mdi:sofa (optional)"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        @input=${(e: Event) => {
+          const raw = (e.target as HTMLInputElement).value;
+          const value = raw.trim();
+          this._viewTyping = { index, key: "icon", value: raw };
+          if (value && !ICON.test(value)) return;
+          this._message = "";
+          commit(value);
+        }}
+        @change=${(e: Event) => {
+          const value = (e.target as HTMLInputElement).value.trim();
+          this.endDrag();
+          if (value && !ICON.test(value)) {
+            this._message = `${value} is not an icon name. Icons look like mdi:sofa.`;
+            commit("");
+            this._viewTyping = null;
+            return;
+          }
+          this._viewTyping = null;
+        }}
+    /></label>`;
   }
 
   private async copy(): Promise<void> {
@@ -696,6 +967,73 @@ export class RoomTwinEditor extends LitElement {
           <button @click=${this.endTask}>Cancel</button>
         </div>`;
     }
+    const view = this.selectedViewPreset();
+    if (view && this._selectedView !== null) {
+      const idx = this._selectedView;
+      const views = this.config.views ?? [];
+      const { step, cutMax, suggestedCut } = roomRanges(this.getRoomHeight());
+      const typedName = this._viewTyping?.index === idx && this._viewTyping.key === "name" ? this._viewTyping.value : undefined;
+      return html`<p><strong>View: ${view.name}</strong>. Orbit the room and press Update angle to change where it looks.</p>
+        <label class="slider"
+          ><span>Name</span
+          ><input
+            .value=${live(typedName ?? view.name)}
+            placeholder="Overview"
+            @input=${(e: Event) => {
+              const raw = (e.target as HTMLInputElement).value;
+              const value = raw.trim();
+              this._viewTyping = { index: idx, key: "name", value: raw };
+              if (!value) return;
+              this._message = "";
+              this.commit(this.withView(idx, { name: value }), `view-name:${idx}`);
+            }}
+            @change=${(e: Event) => {
+              const value = (e.target as HTMLInputElement).value.trim();
+              this.endDrag();
+              if (!value) {
+                this._message = "View names cannot be empty.";
+              }
+              this._viewTyping = null;
+            }}
+        /></label>
+        ${this.viewIconField(idx, view)}
+        <div class="slider">
+          <label
+            ><input
+              type="checkbox"
+              .checked=${view.ceiling_cut !== undefined}
+              @change=${(e: Event) =>
+                this.commit(
+                  this.withView(idx, {
+                    ceiling_cut: (e.target as HTMLInputElement).checked ? (this.config.ceiling_cut ?? suggestedCut) : undefined,
+                  }),
+                )}
+            />
+            View ceiling cut</label
+          >
+          <input
+            type="range"
+            min=${Math.min(step * 10, view.ceiling_cut ?? Infinity)}
+            max=${Math.max(cutMax, view.ceiling_cut ?? 0)}
+            step=${step}
+            ?disabled=${view.ceiling_cut === undefined}
+            aria-label="View ceiling cut height"
+            .value=${String(view.ceiling_cut ?? this.config.ceiling_cut ?? suggestedCut)}
+            @input=${(e: Event) =>
+              this.commit(this.withView(idx, { ceiling_cut: Number((e.target as HTMLInputElement).value) }), `view-cut:${idx}`)}
+            @change=${this.endDrag}
+          />
+          <output>${view.ceiling_cut === undefined ? "inherit" : `${view.ceiling_cut} m`}</output>
+        </div>
+        <div class="row">
+          <button @click=${this.updateSelectedViewAngle}>Update angle</button>
+          <button @click=${this.previewSelectedView}>Go to view</button>
+          <button ?disabled=${idx === 0} @click=${() => this.moveSelectedView(-1)}>Move left</button>
+          <button ?disabled=${idx >= views.length - 1} @click=${() => this.moveSelectedView(1)}>Move right</button>
+          <button @click=${this.endTask}>Done</button>
+          <button class="danger" @click=${this.removeSelectedView}>Remove</button>
+        </div>`;
+    }
     const binding = this.selectedBinding();
     if (binding && this._selected) {
       const ranges = roomRanges(this.getRoomHeight());
@@ -750,6 +1088,9 @@ export class RoomTwinEditor extends LitElement {
     const cut = this.config.ceiling_cut;
     const { step, cutMax, suggestedCut } = roomRanges(this.getRoomHeight());
     const bindings = bindingRefs(this.config);
+    const views = this.config.views ?? [];
+    const ambient = this.config.ambient;
+    const isLuxSensor = ambient && domainOf(ambient.entity) === "sensor";
     return html`
       <section class="task" tabindex="-1">
         ${this.renderTask()}
@@ -770,6 +1111,112 @@ export class RoomTwinEditor extends LitElement {
             )}
           </section>`
         : nothing}
+      <h3>Views</h3>
+      <section class="room">
+        ${views.length
+          ? html`<div class="chips">
+              ${views.map(
+                (v, i) => html`<button
+                  class=${this._selectedView === i ? "chip selected" : "chip"}
+                  aria-pressed=${String(this._selectedView === i)}
+                  @click=${() => this.selectView(i)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_CAMERA}></path></svg>
+                  ${v.name}
+                </button>`,
+              )}
+            </div>`
+          : nothing}
+        <div class="row">
+          <button ?disabled=${views.length >= MAX_VIEWS} @click=${this.saveCurrentView}>Save current view as preset</button>
+        </div>
+      </section>
+      <h3>Ambient daylight</h3>
+      <section class="room">
+        <div class="row">
+          <label
+            ><input
+              type="checkbox"
+              .checked=${!!ambient}
+              @change=${(e: Event) => this.toggleAmbient((e.target as HTMLInputElement).checked)}
+            />
+            Follow daylight (sun or illuminance sensor)</label
+          >
+        </div>
+        ${ambient
+          ? html`${this.ambientEntityField(ambient)}
+              <label class="slider">
+                <span>Night brightness</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  .value=${String(ambient.night_dim)}
+                  @input=${(e: Event) =>
+                    this.commit(this.withAmbient({ night_dim: Number((e.target as HTMLInputElement).value) }), "ambient:night_dim")}
+                  @change=${this.endDrag}
+                />
+                <output>${ambient.night_dim}</output>
+              </label>
+              <label class="slider">
+                <span>Day brightness</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  .value=${String(ambient.day_dim)}
+                  @input=${(e: Event) =>
+                    this.commit(this.withAmbient({ day_dim: Number((e.target as HTMLInputElement).value) }), "ambient:day_dim")}
+                  @change=${this.endDrag}
+                />
+                <output>${ambient.day_dim}</output>
+              </label>
+              ${isLuxSensor
+                ? html`<label class="slider">
+                      <span>Dark below (lx)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        .value=${String(ambient.min_lux ?? AMBIENT_DEFAULTS.min_lux)}
+                        @change=${(e: Event) => {
+                          const val = Number((e.target as HTMLInputElement).value);
+                          const max = ambient.max_lux ?? AMBIENT_DEFAULTS.max_lux;
+                          if (!Number.isFinite(val) || val < 0 || val >= max) {
+                            this._message = `Dark below must be at least 0 and less than ${max} lx.`;
+                            return;
+                          }
+                          this._message = "";
+                          this.commit(this.withAmbient({ min_lux: val }));
+                        }}
+                      />
+                      <output>lx</output>
+                    </label>
+                    <label class="slider">
+                      <span>Bright above (lx)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        .value=${String(ambient.max_lux ?? AMBIENT_DEFAULTS.max_lux)}
+                        @change=${(e: Event) => {
+                          const val = Number((e.target as HTMLInputElement).value);
+                          const min = ambient.min_lux ?? AMBIENT_DEFAULTS.min_lux;
+                          if (!Number.isFinite(val) || val <= min) {
+                            this._message = `Bright above must be greater than ${min} lx.`;
+                            return;
+                          }
+                          this._message = "";
+                          this.commit(this.withAmbient({ max_lux: val }));
+                        }}
+                      />
+                      <output>lx</output>
+                    </label>`
+                : nothing}`
+          : nothing}
+      </section>
       <h3>Room</h3>
       <section class="room">
         <div class="slider">
@@ -948,7 +1395,8 @@ export class RoomTwinEditor extends LitElement {
       accent-color: var(--accent);
     }
     input.entity,
-    .slider input:not([type]) {
+    .slider input:not([type]),
+    .slider input[type="number"] {
       font: inherit;
       padding: 7px 10px;
       border-radius: 8px;
@@ -957,7 +1405,8 @@ export class RoomTwinEditor extends LitElement {
       color: var(--primary-text-color);
     }
     input.entity:focus,
-    .slider input:not([type]):focus {
+    .slider input:not([type]):focus,
+    .slider input[type="number"]:focus {
       outline: none;
       border-color: var(--accent);
     }

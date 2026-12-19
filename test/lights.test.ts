@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType } from "@sparkjsdev/spark";
-import { LightRig, lightColor, type Rgb } from "../src/lights";
-import type { Vec3 } from "../src/config";
+import { LightRig, ambientFactor, compensatedLightColor, lightColor, type Rgb } from "../src/lights";
+import type { AmbientConfig, Vec3 } from "../src/config";
 import { entity } from "./helpers";
 
 function expectRgb(actual: number[], expected: number[]) {
@@ -146,5 +146,134 @@ describe("LightRig", () => {
     expect(sdfs(parent)).toHaveLength(1);
     rig.dispose();
     expect(parent.children).toHaveLength(0);
+  });
+
+  test("ambient creates a whole-room ALL edit and compensates ON lamps at night", () => {
+    const parent = new THREE.Object3D();
+    const rig = new LightRig(parent);
+    const ambient: AmbientConfig = { entity: "sun.sun", night_dim: 0.4, day_dim: 1 };
+    rig.setAmbient(ambient);
+    rig.setBindings([binding("light.a", 0)]);
+
+    // Two edits: ambient (ALL, ordering 0) + light.a (SPHERE).
+    expect(parent.children).toHaveLength(2);
+    const ambientEdit = parent.children[0] as SplatEdit;
+    const ambientSdf = ambientEdit.children[0] as SplatEditSdf;
+    const lampSdf = parent.children[1].children[0] as SplatEditSdf;
+    expect(ambientEdit.ordering).toBe(0);
+    expect(ambientSdf.type).toBe(SplatEditSdfType.ALL);
+
+    // Night + lamp OFF: room dims to 0.4, lamp avoids double-dimming (final = 0.4 * 1.0 = 0.4).
+    const nightOff = {
+      "sun.sun": entity("sun.sun", "below_horizon", { elevation: -12 }),
+      "light.a": entity("light.a", "off"),
+    };
+    expect(rig.applyStates(nightOff)).toBe(true);
+    expectRgb(ambientSdf.color.toArray(), [0.4, 0.4, 0.4]);
+    expectRgb(lampSdf.color.toArray(), [1, 1, 1]);
+    expect(ambientSdf.color.r * lampSdf.color.r).toBeCloseTo(0.4, 4);
+    expect(rig.applyStates(nightOff)).toBe(false);
+
+    // Night + lamp ON: room stays 0.4, lamp lifts its region back to 1.0 (0.4 * 2.5 = 1.0).
+    const nightOn = {
+      "sun.sun": entity("sun.sun", "below_horizon", { elevation: -12 }),
+      "light.a": entity("light.a", "on", { brightness: 255 }),
+    };
+    expect(rig.applyStates(nightOn)).toBe(true);
+    expectRgb(ambientSdf.color.toArray(), [0.4, 0.4, 0.4]);
+    expectRgb(lampSdf.color.toArray(), [2.5, 2.5, 2.5]);
+    expect(ambientSdf.color.r * lampSdf.color.r).toBeCloseTo(1.0, 4);
+
+    // Night + coloured lamp ON: final tint inside sphere equals lightColor ([1, 0.25, 0.25]).
+    const nightRed = {
+      "sun.sun": entity("sun.sun", "below_horizon", { elevation: -12 }),
+      "light.a": entity("light.a", "on", { brightness: 255, rgb_color: [255, 0, 0], color_mode: "hs" }),
+    };
+    expect(rig.applyStates(nightRed)).toBe(true);
+    expectRgb(
+      [
+        ambientSdf.color.r * lampSdf.color.r,
+        ambientSdf.color.g * lampSdf.color.g,
+        ambientSdf.color.b * lampSdf.color.b,
+      ],
+      [1, 0.25, 0.25],
+    );
+
+    // Daytime + lamp OFF: room is 1.0, lamp dims its sphere to off_dim (0.45).
+    const dayOff = {
+      "sun.sun": entity("sun.sun", "above_horizon", { elevation: 30 }),
+      "light.a": entity("light.a", "off"),
+    };
+    expect(rig.applyStates(dayOff)).toBe(true);
+    expectRgb(ambientSdf.color.toArray(), [1, 1, 1]);
+    expectRgb(lampSdf.color.toArray(), [0.45, 0.45, 0.45]);
+
+    // Pitch-black night (night_dim: 0) with lamp ON still lifts the lit region to 1.0 instead of 0.
+    rig.setAmbient({ entity: "sun.sun", night_dim: 0, day_dim: 1 });
+    expect(rig.applyStates(nightOn)).toBe(true);
+    expect(ambientSdf.color.r).toBeGreaterThan(0);
+    expect(ambientSdf.color.r * lampSdf.color.r).toBeCloseTo(1.0, 4);
+
+    // Clearing ambient removes the ambient edit, leaving only the lamp edit.
+    rig.setAmbient(undefined);
+    expect(parent.children).toHaveLength(1);
+    rig.dispose();
+    expect(parent.children).toHaveLength(0);
+  });
+});
+
+describe("ambientFactor", () => {
+  const sunCfg: AmbientConfig = { entity: "sun.sun", night_dim: 0.4, day_dim: 1.0 };
+  const luxCfg: AmbientConfig = { entity: "sensor.room_lux", night_dim: 0.3, day_dim: 1.0, min_lux: 5, max_lux: 300 };
+
+  test("maps sun elevation smoothly from civil twilight (-6 deg) to daylight (+15 deg)", () => {
+    expect(ambientFactor(entity("sun.sun", "below_horizon", { elevation: -15 }), sunCfg)).toBeCloseTo(0.4, 5);
+    expect(ambientFactor(entity("sun.sun", "below_horizon", { elevation: -6 }), sunCfg)).toBeCloseTo(0.4, 5);
+    // Midpoint (+4.5 deg) of smoothstep is exactly halfway between night_dim and day_dim.
+    expect(ambientFactor(entity("sun.sun", "above_horizon", { elevation: 4.5 }), sunCfg)).toBeCloseTo(0.7, 5);
+    expect(ambientFactor(entity("sun.sun", "above_horizon", { elevation: 15 }), sunCfg)).toBeCloseTo(1.0, 5);
+    expect(ambientFactor(entity("sun.sun", "above_horizon", { elevation: 45 }), sunCfg)).toBeCloseTo(1.0, 5);
+    // Strictly increasing across twilight.
+    const low = ambientFactor(entity("sun.sun", "below_horizon", { elevation: -2 }), sunCfg);
+    const horizon = ambientFactor(entity("sun.sun", "above_horizon", { elevation: 0 }), sunCfg);
+    const high = ambientFactor(entity("sun.sun", "above_horizon", { elevation: 10 }), sunCfg);
+    expect(low).toBeGreaterThan(0.4);
+    expect(horizon).toBeGreaterThan(low);
+    expect(high).toBeGreaterThan(horizon);
+    expect(high).toBeLessThan(1.0);
+  });
+
+  test("falls back to above_horizon / below_horizon when elevation is absent", () => {
+    expect(ambientFactor(entity("sun.sun", "above_horizon"), sunCfg)).toBe(1.0);
+    expect(ambientFactor(entity("sun.sun", "below_horizon"), sunCfg)).toBe(0.4);
+  });
+
+  test("maps numeric lux sensor linearly between min_lux and max_lux", () => {
+    expect(ambientFactor(entity("sensor.room_lux", "0"), luxCfg)).toBeCloseTo(0.3, 5);
+    expect(ambientFactor(entity("sensor.room_lux", "5"), luxCfg)).toBeCloseTo(0.3, 5);
+    expect(ambientFactor(entity("sensor.room_lux", "152.5"), luxCfg)).toBeCloseTo(0.65, 5);
+    expect(ambientFactor(entity("sensor.room_lux", "300"), luxCfg)).toBeCloseTo(1.0, 5);
+    expect(ambientFactor(entity("sensor.room_lux", "800"), luxCfg)).toBeCloseTo(1.0, 5);
+  });
+
+  test("returns day_dim safely when entity is missing, unavailable, unknown, or non-numeric", () => {
+    expect(ambientFactor(undefined, sunCfg)).toBe(1.0);
+    expect(ambientFactor(entity("sun.sun", "unavailable"), sunCfg)).toBe(1.0);
+    expect(ambientFactor(entity("sensor.room_lux", "unknown"), luxCfg)).toBe(1.0);
+    expect(ambientFactor(entity("sensor.room_lux", "not-a-number"), luxCfg)).toBe(1.0);
+    expect(ambientFactor(entity("sensor.room_lux", ""), luxCfg)).toBe(1.0);
+  });
+});
+
+describe("compensatedLightColor", () => {
+  test("passes through unchanged when ambient is undefined", () => {
+    expectRgb(compensatedLightColor(entity("light.a", "off"), 0.45, undefined), [0.45, 0.45, 0.45]);
+    expectRgb(compensatedLightColor(entity("light.a", "on", { brightness: 128 }), 0.45, undefined), [0.72608, 0.72608, 0.72608]);
+  });
+
+  test("keeps a darker off_dim respected when off_dim < ambient", () => {
+    const mult = compensatedLightColor(entity("light.a", "off"), 0.25, 0.5);
+    expectRgb(mult, [0.5, 0.5, 0.5]);
+    expect(0.5 * mult[0]).toBeCloseTo(0.25, 4);
   });
 });

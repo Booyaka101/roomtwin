@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Optional ambient daylight lighting (`ambient`): bind `sun.sun` (smooth elevation ramp across civil twilight from -6 degrees to +15 degrees) or an illuminance `sensor.` entity (linear ramp between `min_lux` and `max_lux`) so the whole room dims softly at night and brightens during daytime. Bound lamps that are on compensate for ambient dimming so turning on a lamp at night genuinely lights its area instead of double-dimming.
+- Saved multi-angle camera viewpoints (`views`, up to 12 presets): adds a compact translucent pill bar at the bottom of the card showing the default Home view plus each named preset with an optional icon and per-view `ceiling_cut`. Switching viewpoints eases both the camera and ceiling cut smoothly (instant with reduced motion), manual orbiting clears the active highlight, and keys `1`-`9` jump to presets when the room is focused.
+- Edit-mode controls for **Views** (save current angle and active ceiling cut, rename, icon, per-view ceiling cut, update angle, reorder, preview, remove) and **Ambient daylight** (toggle, entity picker, night and day brightness sliders, lux thresholds), all wired to undo/redo, Copy YAML and dashboard save.
+- Live demo updated with a Day/Night `sun.sun` control (and elevation slider in more-info) plus three sample viewpoints (Stairs, Window, Top down).
+
 ## 0.2.1
 
 - In Home Assistant, the editor's entity field is HA's own entity picker, which searches friendly names, and the icon field is HA's icon picker. Elsewhere (the live demo) the plain input and its suggestion list remain, and Enter there still adds the entity the fitting way.

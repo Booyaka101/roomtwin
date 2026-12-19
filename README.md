@@ -88,7 +88,7 @@ Admins see a pencil button in the corner. It opens edit mode, which works on the
 2. **Tap the room** where a lamp or device is. Pick an entity (Home Assistant's entity picker searches names; type a full id to force one it doesn't list), then choose **Add as light** (lights and switches) or **Add as pin** (anything). In the plain input the demo and older installs use, pressing Enter adds it the fitting way: a light for `light.` and `switch.` entities, a pin for anything else.
 3. For a light, set **Radius (m)**, **Soft edge (m)** and **Brightness when off** with the sliders while you watch the room. Flip the real light to check it. For stairs or a hallway, **Stretch along the room** and tap where the light reaches: it lights the whole stretch, shown by a wire capsule with a dot at each end. **Move the far end** redoes it and **Make it round** goes back to a sphere. **Label** overrides the entity's name on the pin, and **Icon** is Home Assistant's icon picker (a name checker in the demo). New lights start with a radius and soft edge sized to the room.
    To change one later, tap its pin in the room or its chip under **In this room**. While it's selected, tapping the room moves it there, **Remove** deletes it and **Done** lets go of it.
-4. Optionally turn on **Ceiling cut** so you can see into the room from above, and press **Use this view as default** once the camera is where you like it.
+4. Optionally turn on **Ceiling cut** so you can see into the room from above, press **Use this view as default** once the camera is where you like it, save extra angles under **Views** (**Save current view as preset**), and enable **Ambient daylight** to tie the room's brightness to `sun.sun` or a lux sensor.
 5. Press **Save**. The card writes its new config into the dashboard, leaving everything else on it as it was, and Home Assistant redraws the dashboard with it.
 
 Nothing is saved until step 5. The editor says so while you have unsaved changes, and after **Close** the pencil wears a dot until you save or discard them. **Undo** steps back one change at a time (a whole slider drag counts as one, and so does typing in one field), **Redo** steps forward again, and **Discard changes** puts everything back, as one more step you can undo. Closing and reopening the editor keeps the undo history.
@@ -106,7 +106,8 @@ The card's visual editor in the dashboard dialog covers the plain options: the s
 - Garage doors, gates and doors (covers with those device classes) open more-info on tap instead of moving, so brushing the pin can't open the garage.
 - **Long-press** any pin to open the more-info dialog. Tapping a sensor, an unavailable entity or anything else without a tap action opens more-info too.
 - A pin or light with its own `tap_action`, `hold_action` or `double_tap_action` does that instead, using the same actions as Home Assistant's own cards: `more-info`, `toggle`, `navigate`, `url`, `perform-action`, `assist` or `none`, with `confirmation` if you want a prompt first. That also overrides the garage door rule above, so a `toggle` tap action on a garage door does move it. Once a pin has a double tap action, a single tap on it waits a quarter of a second to rule out a second one.
-- From the keyboard, Tab to a pin, then Enter or Space taps it, and Shift+Enter or the menu key does what a long-press does. Screen readers hear the pin's name and state. Tab to the room itself and the arrow keys move around it, plus and minus zoom, and Home goes back to the saved view.
+- From the keyboard, Tab to a pin, then Enter or Space taps it, and Shift+Enter or the menu key does what a long-press does. Screen readers hear the pin's name and state. Tab to the room itself and the arrow keys move around it, plus and minus zoom, `1`-`9` jump to saved viewpoints, and Home goes back to the saved default view.
+- When `views` are configured, a compact pill bar at the bottom of the card lets you jump between Home and each saved viewpoint with one tap, easing both the camera and any per-view `ceiling_cut`. Orbiting manually clears the active highlight.
 - Sensor pins show the current state with its unit and update live.
 - A pin that is on, open, playing, unlocked, set to heat and so on takes your theme's colour for that state, the way Home Assistant's tiles do, and a coloured light's pin shows the light's colour.
 - With `occlude_pins: true` on the card, a pin behind a wall or other solid room part from where the camera is dims to a quarter once the view stops moving, and hovering it, tabbing to it or selecting it in edit mode brings it fully back. It is off by default, because thin or dark objects occasionally shade a pin that is in plain sight; the Known limits below says more.
@@ -128,6 +129,19 @@ ceiling_cut: 2.3
 camera:
   position: [0.4, 1.6, 3.2]
   target: [0, 0.8, 0]
+ambient:
+  entity: sun.sun
+  night_dim: 0.4
+views:
+  - name: Overview
+    icon: mdi:sofa
+    position: [0.4, 1.6, 3.2]
+    target: [0, 0.8, 0]
+  - name: Desk
+    icon: mdi:desk
+    position: [1.8, 1.2, 1.4]
+    target: [1.2, 0.7, 0.2]
+    ceiling_cut: 2.1
 lights:
   - entity: light.floor_lamp
     anchor: [1.21, -0.35, 0.8]
@@ -154,6 +168,12 @@ pins:
 | `floor` | `0` | Height of the floor along `up`, in capture coordinates. Written by the floor tool. |
 | `ceiling_cut` | off | Hides everything more than this far above the floor, so you can look down into the room. Taps go through the cut part. |
 | `camera` | middle of the room | Default view, `position` and `target` in capture coordinates. Written by **Use this view as default**. |
+| `ambient.entity` | off | Daylight source for whole-room brightness: `sun.sun` (uses solar elevation) or a numeric illuminance `sensor.` entity. |
+| `ambient.night_dim` | `0.45` | Whole-room brightness multiplier at night or below `min_lux`, from 0 to 1. |
+| `ambient.day_dim` | `1.0` | Whole-room brightness multiplier in full daylight or above `max_lux`, from 0 to 1. |
+| `ambient.min_lux` | `5` | Illuminance sensor reading (lx) mapped to `night_dim`. |
+| `ambient.max_lux` | `300` | Illuminance sensor reading (lx) mapped to `day_dim`. |
+| `views` | none | Up to 12 saved camera viewpoints shown in a bottom pill bar. Each entry takes `name`, `position`, `target`, optional `icon` (like `mdi:desk`) and optional `ceiling_cut`. |
 | `aspect_ratio` | `16:9` | Card shape, as `"4:3"` or a number like `1.5`. In a YAML-mode dashboard keep the quotes, because Home Assistant reads an unquoted 16:9 there as the number 969. The card says so if that happens. |
 | `lod` | `true` | Spark's level of detail, which keeps large captures smooth. Leave it on unless a capture renders wrongly. |
 | `lod_scale` | `1` | How many splats level of detail may draw, from 0.1 to 8. Lower it for a slow tablet, raise it on a strong desktop GPU. |
@@ -206,6 +226,8 @@ Each light multiplies the colour of the splats inside its soft shape, a sphere b
 - on: `f = off_dim + (1 - off_dim) × brightness / 255`. A light in a colour mode (`hs`, `xy`, `rgb`, `rgbw`, `rgbww`), or one that reports `rgb_color` without a `color_mode`, is tinted three quarters of the way towards its `rgb_color`, scaled so the brightest channel is 1, so a red bulb still leaves a quarter of the green and blue. Otherwise the tint is white, including white bulbs in `color_temp` mode, since the capture already shows their warmth.
 
 So at the default `off_dim` of 0.45 a light at full brightness leaves its region exactly as captured, and switching it off darkens it to 45%. Capture the room with the lights on for the best result.
+
+When `ambient` is configured, an extra whole-room multiply edit scales the splat between `night_dim` and `day_dim` (smoothly from -6 degrees civil dusk to +15 degrees daylight for `sun.sun`, or linearly between `min_lux` and `max_lux` for a numeric sensor; unavailable or missing entities safely stay at `day_dim`). Bound lamps that are on compensate for the ambient factor so turning on a lamp at night brightens its region back toward full brightness, while off lamps avoid double-dimming below `min(ambient, off_dim)`.
 
 Spark has room for 16 edits at first and doubles that on demand, which costs one short shader rebuild when you go past 16. Each light is one edit and the ceiling cut is another. 24 lights on one card were tested and render fine. Each light adds a little per-frame work, so keep an eye on tablets if you go well beyond that.
 

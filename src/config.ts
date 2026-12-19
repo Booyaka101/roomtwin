@@ -26,6 +26,20 @@ export interface CameraView {
   target: Vec3;
 }
 
+export interface CameraPreset extends CameraView {
+  name: string;
+  icon?: string;
+  ceiling_cut?: number;
+}
+
+export interface AmbientConfig {
+  entity: string;
+  night_dim: number;
+  day_dim: number;
+  min_lux?: number;
+  max_lux?: number;
+}
+
 export interface RoomTwinConfig {
   type: string;
   splat: string;
@@ -38,6 +52,8 @@ export interface RoomTwinConfig {
   /** Dim pins that are behind walls from the camera's point of view. */
   occlude_pins: boolean;
   camera?: CameraView;
+  ambient?: AmbientConfig;
+  views?: CameraPreset[];
   lights: LightBinding[];
   pins: PinBinding[];
   view_layout?: unknown;
@@ -56,17 +72,23 @@ export const DEFAULT_UP: Vec3 = [0, -1, 0];
 
 export const LIGHT_DEFAULTS = { radius: 1.0, soft_edge: 0.5, off_dim: 0.45 };
 
+export const AMBIENT_DEFAULTS = { night_dim: 0.45, day_dim: 1.0, min_lux: 5, max_lux: 300 };
+
+export const MAX_VIEWS = 12;
+
 export const SPLAT_EXTENSIONS = ["spz", "ply", "splat", "ksplat", "sog", "rad"];
 
 export const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 export const ICON = /^[\w-]+:[\w-]+$/;
 
 const TOP_KEYS = [
-  "type", "splat", "up", "floor", "ceiling_cut", "aspect_ratio", "lod", "lod_scale", "occlude_pins", "camera", "lights", "pins",
+  "type", "splat", "up", "floor", "ceiling_cut", "aspect_ratio", "lod", "lod_scale", "occlude_pins", "camera", "ambient", "views", "lights", "pins",
   ...PASSTHROUGH,
 ];
 const PIN_KEYS = ["entity", "anchor", "name", "icon", "tap_action", "hold_action", "double_tap_action"];
 const LIGHT_KEYS = [...PIN_KEYS, "radius", "soft_edge", "off_dim", "end"];
+const AMBIENT_KEYS = ["entity", "night_dim", "day_dim", "min_lux", "max_lux"];
+const VIEW_KEYS = ["name", "icon", "position", "target", "ceiling_cut"];
 
 export interface BindingRef extends PinBinding {
   kind: "light" | "pin";
@@ -243,6 +265,88 @@ function pin(value: unknown, i: number): PinBinding {
   return { entity, anchor, ...overrides(raw, path) };
 }
 
+function ambientConfig(value: unknown): AmbientConfig {
+  if (!isObject(value)) throw new ConfigError(`ambient must be a mapping with an entity, got ${describe(value)}`);
+  checkKeys(value, AMBIENT_KEYS, "ambient.");
+  const entity = entityId(value.entity, "ambient.entity");
+  const night_dim = number(value.night_dim, "ambient.night_dim", { min: 0, max: 1, fallback: AMBIENT_DEFAULTS.night_dim });
+  const day_dim = number(value.day_dim, "ambient.day_dim", { min: 0, max: 1, fallback: AMBIENT_DEFAULTS.day_dim });
+  const min_lux = number(value.min_lux, "ambient.min_lux", { min: 0, fallback: AMBIENT_DEFAULTS.min_lux });
+  const max_lux = number(value.max_lux, "ambient.max_lux", { min: 0, fallback: AMBIENT_DEFAULTS.max_lux });
+  if (max_lux <= min_lux) {
+    throw new ConfigError(`ambient.max_lux must be greater than ambient.min_lux (${min_lux}), got ${max_lux}`);
+  }
+  return { entity, night_dim, day_dim, min_lux, max_lux };
+}
+
+function viewPreset(value: unknown, i: number): CameraPreset {
+  const path = `views[${i}]`;
+  if (!isObject(value)) throw new ConfigError(`${path} must be a mapping with name, position and target, got ${describe(value)}`);
+  checkKeys(value, VIEW_KEYS, `${path}.`);
+  if (unset(value.name) || (typeof value.name !== "string" && typeof value.name !== "number") || String(value.name).trim() === "") {
+    throw new ConfigError(`${path}.name must be non-empty text, got ${describe(value.name)}`);
+  }
+  const name = String(value.name).trim();
+  const position = vec3(value.position, `${path}.position`);
+  const target = vec3(value.target, `${path}.target`);
+  if (Math.hypot(position[0] - target[0], position[1] - target[1], position[2] - target[2]) < 1e-4) {
+    throw new ConfigError(`${path}.position and ${path}.target are the same point, and the camera has nowhere to look.`);
+  }
+  const preset: CameraPreset = { name, position, target };
+  if (!unset(value.icon) && value.icon !== "") {
+    if (typeof value.icon !== "string" || !ICON.test(value.icon)) {
+      throw new ConfigError(`${path}.icon must be an icon like mdi:sofa, got ${describe(value.icon)}`);
+    }
+    preset.icon = value.icon;
+  }
+  if (!unset(value.ceiling_cut)) {
+    preset.ceiling_cut = number(value.ceiling_cut, `${path}.ceiling_cut`, { min: 0 });
+  }
+  return preset;
+}
+
+/** Resolves a keyboard shortcut ("1"-"9") to a preset index, or undefined when outside the configured views. */
+export function viewIndexForKey(key: string, viewCount: number): number | undefined {
+  if (!/^[1-9]$/.test(key)) return undefined;
+  const index = Number(key) - 1;
+  return index < viewCount ? index : undefined;
+}
+
+/** The camera view and ceiling cut for a selected preset index, or the default card view when "default". */
+export function resolveViewTarget(
+  config: RoomTwinConfig,
+  selection: "default" | number,
+): { camera: CameraView | undefined; ceiling_cut: number | undefined } {
+  if (selection === "default") {
+    return { camera: config.camera, ceiling_cut: config.ceiling_cut };
+  }
+  const preset = config.views?.[selection];
+  if (!preset) return { camera: config.camera, ceiling_cut: config.ceiling_cut };
+  return {
+    camera: { position: preset.position, target: preset.target },
+    ceiling_cut: preset.ceiling_cut !== undefined ? preset.ceiling_cut : config.ceiling_cut,
+  };
+}
+
+/**
+ * Ceiling cut height to apply for `config` given the active view selection.
+ * Preserves an active preset's own `ceiling_cut` across unrelated edits, while still letting
+ * direct changes to the card's `ceiling_cut` or a preset's `ceiling_cut` preview immediately.
+ */
+export function effectiveCeilingCut(
+  config: RoomTwinConfig,
+  activeView: "default" | number | null,
+  prev?: RoomTwinConfig,
+): number | undefined {
+  if (prev && prev.ceiling_cut !== config.ceiling_cut) return config.ceiling_cut;
+  if (prev && config.views && prev.views && config.views.length === prev.views.length) {
+    const edited = config.views.find((v, i) => v.ceiling_cut !== prev.views![i].ceiling_cut);
+    if (edited) return edited.ceiling_cut !== undefined ? edited.ceiling_cut : config.ceiling_cut;
+  }
+  if (typeof activeView === "number") return resolveViewTarget(config, activeView).ceiling_cut;
+  return config.ceiling_cut;
+}
+
 /** Validates a raw card config and fills in defaults. Throws ConfigError with a message meant for the user. */
 export function parseConfig(raw: unknown): RoomTwinConfig {
   if (!isObject(raw)) throw new ConfigError("RoomTwin card config must be a mapping");
@@ -303,6 +407,20 @@ export function parseConfig(raw: unknown): RoomTwinConfig {
       throw new ConfigError("camera.position and camera.target are the same point, and the camera has nowhere to look. Save a view with the card's editor instead of writing one by hand.");
     }
     config.camera = camera;
+  }
+
+  if (!unset(raw.ambient)) {
+    config.ambient = ambientConfig(raw.ambient);
+  }
+
+  if (!unset(raw.views)) {
+    const rawViews = list(raw.views, "views");
+    if (rawViews.length > MAX_VIEWS) {
+      throw new ConfigError(`views can have at most ${MAX_VIEWS} entries, got ${rawViews.length}`);
+    }
+    if (rawViews.length > 0) {
+      config.views = rawViews.map(viewPreset);
+    }
   }
 
   for (const key of PASSTHROUGH) if (raw[key] !== undefined) config[key] = raw[key];

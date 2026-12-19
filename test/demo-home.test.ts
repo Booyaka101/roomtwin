@@ -269,11 +269,15 @@ test("states read the way HA's frontend writes them", () => {
   expect(formatState({ ...guessEntity("sensor.temperature", NOW), state: "unavailable" })).toBe("Unavailable");
   expect(formatState(guessEntity("cover.blind", NOW))).toBe("Closed");
   expect(formatState({ ...guessEntity("media_player.tv", NOW), state: "playing" })).toBe("Playing");
+  expect(formatState(guessEntity("sun.sun", NOW))).toBe("Daytime (35°)");
+  expect(formatState({ ...guessEntity("sun.sun", NOW), state: "below_horizon", attributes: { elevation: -12 } })).toBe("Night (-12°)");
 });
 
 test("default icons follow the domain, device class and state", () => {
   expect(defaultIcon(guessEntity("light.lamp", NOW))).toBe("mdi:lightbulb");
   expect(defaultIcon({ ...guessEntity("light.lamp", NOW), state: "off" })).toBe("mdi:lightbulb-outline");
+  expect(defaultIcon(guessEntity("sun.sun", NOW))).toBe("mdi:weather-sunny");
+  expect(defaultIcon({ ...guessEntity("sun.sun", NOW), state: "below_horizon" })).toBe("mdi:weather-night");
   expect(defaultIcon(guessEntity("binary_sensor.balcony_door", NOW))).toBe("mdi:door-closed");
   expect(defaultIcon({ ...guessEntity("binary_sensor.balcony_door", NOW), state: "on" })).toBe("mdi:door-open");
   expect(defaultIcon(guessEntity("cover.garage_door", NOW))).toBe("mdi:garage");

@@ -17,6 +17,7 @@ const DOMAINS: Record<string, Pair> = {
   input_button: ["mdi:button-pointer", "mdi:button-pointer"],
   camera: ["mdi:video", "mdi:video"],
   vacuum: ["mdi:robot-vacuum", "mdi:robot-vacuum"],
+  sun: ["mdi:weather-sunny", "mdi:weather-night"],
 };
 
 const CLASSES: Record<string, Record<string, Pair>> = {
@@ -53,7 +54,7 @@ const CLASSES: Record<string, Record<string, Pair>> = {
 };
 
 const FALLBACK = "mdi:bookmark";
-const ACTIVE = new Set(["on", "open", "opening", "closing", "unlocked", "playing"]);
+const ACTIVE = new Set(["on", "open", "opening", "closing", "unlocked", "playing", "above_horizon"]);
 
 export const ICON_NAMES = [
   ...new Set([...Object.values(DOMAINS), ...Object.values(CLASSES).flatMap(Object.values)].flat().concat(FALLBACK)),

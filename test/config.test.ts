@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import readme from "../README.md?raw";
-import { ConfigError, aspectRatio, bindingRefs, parseConfig, splatExtension } from "../src/config";
+import { ConfigError, aspectRatio, bindingRefs, effectiveCeilingCut, parseConfig, resolveViewTarget, splatExtension, viewIndexForKey } from "../src/config";
 
 const base = { type: "custom:roomtwin-card", splat: "/local/roomtwin/living.spz" };
 
@@ -94,6 +94,27 @@ describe("parseConfig", () => {
     [{ ...base, lights: [{ entity: "light.a", anchor: [0, 0, 0], raduis: 2 }] }, 'Unknown option "lights[0].raduis". Did you mean "lights[0].radius"?'],
     [{ ...base, light: [] }, 'Unknown option "light". Did you mean "lights"?'],
     [{ ...base, Splat: "/a.spz" }, 'Unknown option "Splat". Did you mean "splat"?'],
+    [{ ...base, ambient: "sun.sun" }, 'ambient must be a mapping with an entity, got "sun.sun"'],
+    [{ ...base, ambient: { entity: "Sun" } }, 'ambient.entity must be an entity id like light.floor_lamp, got "Sun"'],
+    [{ ...base, ambient: { entity: "sun.sun", night_dmi: 0.4 } }, 'Unknown option "ambient.night_dmi". Did you mean "ambient.night_dim"?'],
+    [{ ...base, ambient: { entity: "sun.sun", night_dim: 1.2 } }, "ambient.night_dim must be at most 1, got 1.2"],
+    [{ ...base, ambient: { entity: "sun.sun", day_dim: -0.1 } }, "ambient.day_dim must be at least 0, got -0.1"],
+    [{ ...base, ambient: { entity: "sensor.lux", min_lux: -5 } }, "ambient.min_lux must be at least 0, got -5"],
+    [{ ...base, ambient: { entity: "sensor.lux", min_lux: 300, max_lux: 300 } }, "ambient.max_lux must be greater than ambient.min_lux (300), got 300"],
+    [{ ...base, views: "overview" }, 'views must be a list, got "overview"'],
+    [{ ...base, views: ["overview"] }, 'views[0] must be a mapping with name, position and target, got "overview"'],
+    [{ ...base, views: [{ name: "  ", position: [1, 2, 3], target: [0, 0, 0] }] }, "views[0].name must be non-empty text"],
+    [{ ...base, views: [{ name: "Desk", position: [1, 2, 3], target: [1, 2, 3] }] }, "views[0].position and views[0].target are the same point"],
+    [{ ...base, views: [{ name: "Desk", position: [1, 2, 3], target: [0, 0, 0], icon: "sofa" }] }, "views[0].icon must be an icon like mdi:sofa"],
+    [{ ...base, views: [{ name: "Desk", position: [1, 2, 3], target: [0, 0, 0], ceiling_cut: -0.5 }] }, "views[0].ceiling_cut must be at least 0, got -0.5"],
+    [{ ...base, views: [{ name: "Desk", position: [1, 2, 3], target: [0, 0, 0], celling_cut: 2 }] }, 'Unknown option "views[0].celling_cut". Did you mean "views[0].ceiling_cut"?'],
+    [
+      {
+        ...base,
+        views: Array.from({ length: 13 }, (_, i) => ({ name: `V${i}`, position: [i + 1, 1, 1], target: [0, 0, 0] })),
+      },
+      "views can have at most 12 entries, got 13",
+    ],
   ])("rejects %j", (raw, message) => {
     expect(error(raw)).toContain(message);
   });
@@ -185,6 +206,122 @@ describe("parseConfig", () => {
     const config = parseConfig({ ...base, view_layout: { position: "main" }, layout_options: { grid_columns: 4 } });
     expect(config.view_layout).toEqual({ position: "main" });
     expect(config.layout_options).toEqual({ grid_columns: 4 });
+  });
+
+  test("ambient fills in defaults and accepts custom thresholds", () => {
+    expect(parseConfig({ ...base, ambient: { entity: "sun.sun" } }).ambient).toEqual({
+      entity: "sun.sun",
+      night_dim: 0.45,
+      day_dim: 1,
+      min_lux: 5,
+      max_lux: 300,
+    });
+    expect(
+      parseConfig({
+        ...base,
+        ambient: { entity: "sensor.living_lux", night_dim: 0.3, day_dim: 0.95, min_lux: 10, max_lux: 500 },
+      }).ambient,
+    ).toEqual({
+      entity: "sensor.living_lux",
+      night_dim: 0.3,
+      day_dim: 0.95,
+      min_lux: 10,
+      max_lux: 500,
+    });
+    expect(parseConfig({ ...base, ambient: null }).ambient).toBeUndefined();
+  });
+
+  test("views accepts up to 12 presets and omits empty lists", () => {
+    const config = parseConfig({
+      ...base,
+      views: [
+        { name: "Overview", position: [1, 2, 3], target: [0, 0, 0] },
+        { name: "Desk", icon: "mdi:desk", position: [2, 1, 1], target: [2, 0.8, 0], ceiling_cut: 2.2 },
+      ],
+    });
+    expect(config.views).toEqual([
+      { name: "Overview", position: [1, 2, 3], target: [0, 0, 0] },
+      { name: "Desk", icon: "mdi:desk", position: [2, 1, 1], target: [2, 0.8, 0], ceiling_cut: 2.2 },
+    ]);
+    expect(parseConfig({ ...base, views: [] }).views).toBeUndefined();
+    expect(parseConfig({ ...base, views: null }).views).toBeUndefined();
+    const twelve = parseConfig({
+      ...base,
+      views: Array.from({ length: 12 }, (_, i) => ({ name: `V${i + 1}`, position: [i + 1, 1, 1], target: [0, 0, 0] })),
+    });
+    expect(twelve.views).toHaveLength(12);
+  });
+});
+
+describe("view selection helpers", () => {
+  const config = parseConfig({
+    ...base,
+    ceiling_cut: 2.5,
+    camera: { position: [0, 2, 4], target: [0, 1, 0] },
+    views: [
+      { name: "Desk", position: [2, 1.5, 2], target: [2, 1, 0] },
+      { name: "Top down", position: [0, 6, 0.1], target: [0, 0, 0], ceiling_cut: 1.9 },
+    ],
+  });
+
+  test("viewIndexForKey maps digits 1-9 within bounds", () => {
+    expect(viewIndexForKey("1", 3)).toBe(0);
+    expect(viewIndexForKey("3", 3)).toBe(2);
+    expect(viewIndexForKey("4", 3)).toBeUndefined();
+    expect(viewIndexForKey("0", 3)).toBeUndefined();
+    expect(viewIndexForKey("Home", 3)).toBeUndefined();
+    expect(viewIndexForKey("a", 3)).toBeUndefined();
+  });
+
+  test("resolveViewTarget resolves default, inherited ceiling_cut, and preset override", () => {
+    expect(resolveViewTarget(config, "default")).toEqual({
+      camera: { position: [0, 2, 4], target: [0, 1, 0] },
+      ceiling_cut: 2.5,
+    });
+    expect(resolveViewTarget(config, 0)).toEqual({
+      camera: { position: [2, 1.5, 2], target: [2, 1, 0] },
+      ceiling_cut: 2.5,
+    });
+    expect(resolveViewTarget(config, 1)).toEqual({
+      camera: { position: [0, 6, 0.1], target: [0, 0, 0] },
+      ceiling_cut: 1.9,
+    });
+    expect(resolveViewTarget(config, 99)).toEqual({
+      camera: { position: [0, 2, 4], target: [0, 1, 0] },
+      ceiling_cut: 2.5,
+    });
+  });
+
+  test("effectiveCeilingCut preserves active preset ceiling_cut and previews live edits", () => {
+    const noRoomCut = parseConfig({
+      ...base,
+      views: [
+        { name: "Stairs", position: [1, 1, 1], target: [0, 0, 0] },
+        { name: "Top down", position: [0, 6, 1], target: [0, 0, 0], ceiling_cut: 7.4 },
+      ],
+    });
+    // Opening editor or making unrelated edits while Top down (index 1) is active preserves 7.4.
+    expect(effectiveCeilingCut(noRoomCut, 1, noRoomCut)).toBe(7.4);
+    expect(effectiveCeilingCut(noRoomCut, 1, undefined)).toBe(7.4);
+
+    // Dragging Top down's View ceiling cut slider previews immediately even if activeView was cleared by orbit.
+    const adjusted = {
+      ...noRoomCut,
+      views: noRoomCut.views!.map((v, i) => (i === 1 ? { ...v, ceiling_cut: 6.2 } : v)),
+    };
+    expect(effectiveCeilingCut(adjusted, null, noRoomCut)).toBe(6.2);
+    expect(effectiveCeilingCut(adjusted, 1, noRoomCut)).toBe(6.2);
+
+    // Turning off Top down's View ceiling cut reverts to card ceiling_cut (undefined).
+    const cleared = {
+      ...noRoomCut,
+      views: noRoomCut.views!.map((v, i) => (i === 1 ? { ...v, ceiling_cut: undefined } : v)),
+    };
+    expect(effectiveCeilingCut(cleared, 1, noRoomCut)).toBeUndefined();
+
+    // Dragging the Room ceiling_cut slider previews the card ceiling_cut directly.
+    const roomCutChanged = { ...noRoomCut, ceiling_cut: 5.5 };
+    expect(effectiveCeilingCut(roomCutChanged, 1, noRoomCut)).toBe(5.5);
   });
 });
 

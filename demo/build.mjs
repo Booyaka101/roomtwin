@@ -121,7 +121,7 @@ writeFileSync(join(out, ".nojekyll"), "");
 
 // Only the icons the page can show get packed, instead of all 7000 MDI paths.
 const names = new Set(readFileSync(join(root, "demo", "icons.ts"), "utf8").match(/mdi:[a-z0-9-]+/g));
-for (const binding of [...(config.lights ?? []), ...(config.pins ?? [])]) {
+for (const binding of [...(config.lights ?? []), ...(config.pins ?? []), ...(config.views ?? [])]) {
   if (typeof binding?.icon === "string") names.add(binding.icon);
 }
 const icons = {};

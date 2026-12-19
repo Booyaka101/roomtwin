@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { parseConfig, type RoomTwinConfig, type Vec3 } from "../src/config";
-import { CollinearError, floorFromPoints, followSelection, roomRanges, toCardConfig, toYaml } from "../src/editor";
+import { CollinearError, floorFromPoints, followSelection, followViewSelection, patchViewAngle, roomRanges, toCardConfig, toYaml } from "../src/editor";
 
 describe("floorFromPoints", () => {
   test("a level floor gives +Y up and its height", () => {
@@ -142,6 +142,90 @@ describe("toYaml", () => {
     expect(yaml).toContain('"#states > div": "padding: 0;"');
     expect(yaml).toContain("grid_options: {}");
     expect(parseConfig(parse(yaml))).toEqual(config);
+  });
+
+  test("round-trips ambient and views through YAML, omitting defaults", () => {
+    const withExtras = parseConfig({
+      type: "custom:roomtwin-card",
+      splat: "/local/roomtwin/living.spz",
+      ambient: { entity: "sun.sun", night_dim: 0.4 },
+      views: [
+        { name: "Overview", position: [1.1 + 0.2, 2, 3], target: [0, 0, 0] },
+        { name: "Desk", icon: "mdi:desk", position: [2, 1.5, 1], target: [2, 1, 0], ceiling_cut: 2.1 },
+      ],
+    });
+    const yaml = toYaml(withExtras);
+    expect(yaml).toContain("ambient:\n  entity: sun.sun\n  night_dim: 0.4\n");
+    expect(yaml).not.toContain("day_dim:");
+    expect(yaml).not.toContain("min_lux:");
+    expect(yaml).toContain("views:\n  - name: Overview\n    position: [1.3, 2, 3]");
+    expect(yaml).toContain("icon: mdi:desk");
+    expect(yaml).toContain("ceiling_cut: 2.1");
+    expect(parseConfig(parse(yaml))).toEqual(withExtras);
+
+    const withLux = parseConfig({
+      type: "custom:roomtwin-card",
+      splat: "/local/roomtwin/living.spz",
+      ambient: { entity: "sensor.lux", night_dim: 0.45, day_dim: 0.9, min_lux: 10, max_lux: 400 },
+    });
+    const luxYaml = toYaml(withLux);
+    expect(luxYaml).not.toContain("night_dim:");
+    expect(luxYaml).toContain("day_dim: 0.9");
+    expect(luxYaml).toContain("min_lux: 10");
+    expect(luxYaml).toContain("max_lux: 400");
+    expect(parseConfig(parse(luxYaml))).toEqual(withLux);
+  });
+});
+
+describe("followViewSelection", () => {
+  const baseViews = parseConfig({
+    type: "custom:roomtwin-card",
+    splat: "/local/roomtwin/living.spz",
+    views: [
+      { name: "A", position: [1, 1, 1], target: [0, 0, 0] },
+      { name: "B", position: [2, 1, 1], target: [0, 0, 0] },
+      { name: "C", position: [3, 1, 1], target: [0, 0, 0] },
+    ],
+  });
+
+  test("follows a reordered or shifted view by identity", () => {
+    const swapped: RoomTwinConfig = { ...baseViews, views: [baseViews.views![1], baseViews.views![0], baseViews.views![2]] };
+    expect(followViewSelection(0, baseViews, swapped)).toBe(1);
+    const trimmed: RoomTwinConfig = { ...baseViews, views: baseViews.views!.slice(1) };
+    expect(followViewSelection(2, baseViews, trimmed)).toBe(1);
+    expect(followViewSelection(0, baseViews, trimmed)).toBeNull();
+  });
+
+  test("keeps slot when view was edited in place, clears when removed", () => {
+    const renamed: RoomTwinConfig = {
+      ...baseViews,
+      views: baseViews.views!.map((v, i) => (i === 1 ? { ...v, name: "Desk" } : v)),
+    };
+    expect(followViewSelection(1, baseViews, renamed)).toBe(1);
+    expect(followViewSelection(null, baseViews, renamed)).toBeNull();
+    expect(followViewSelection(0, baseViews, { ...baseViews, views: undefined })).toBeNull();
+  });
+});
+
+describe("patchViewAngle", () => {
+  test("updates position and target while preserving preset ceiling_cut, name, and icon", () => {
+    const views = parseConfig({
+      type: "custom:roomtwin-card",
+      splat: "/local/roomtwin/living.spz",
+      views: [
+        { name: "Stairs", icon: "mdi:stairs", position: [1, 1, 1], target: [0, 0, 0] },
+        { name: "Top down", icon: "mdi:floor-plan", position: [0, 8, 2], target: [0, 0, 0], ceiling_cut: 7.4 },
+      ],
+    }).views!;
+    const updated = patchViewAngle(views, 1, { position: [1, 9, 3], target: [0.5, 1, -0.5] });
+    expect(updated[1]).toEqual({
+      name: "Top down",
+      icon: "mdi:floor-plan",
+      position: [1, 9, 3],
+      target: [0.5, 1, -0.5],
+      ceiling_cut: 7.4,
+    });
+    expect(updated[0]).toBe(views[0]);
   });
 });
 

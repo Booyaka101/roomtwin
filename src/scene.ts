@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SparkRenderer, SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType, SplatMesh } from "@sparkjsdev/spark";
-import { splatExtension, type CameraView, type Vec3 } from "./config";
+import { splatExtension, type CameraView, type RoomPortal, type Vec3 } from "./config";
 
 export const PLY_WARN_BYTES = 150 * 1024 * 1024;
+export const DEFAULT_MAX_PORTAL_ROOMS = 3;
+export const DEFAULT_MAX_CONCURRENT_STREAMS = 2;
 const MIN_RAYCAST_OPACITY = 0.2;
 const PICK_RINGS_PX = [0, 4, 8, 14];
 const Y_UP = new THREE.Vector3(0, 1, 0);
@@ -11,6 +13,17 @@ const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const ENTER_MS = 1600;
 const GLIDE_MS = 700;
 const KEY_ZOOM = 0.85;
+
+/** How a splat asset is streamed into Spark over WebGL2. */
+export type StreamMode = "paged-rad" | "stream-sog" | "buffered";
+
+/** Picks the progressive WebGL2 transport for `url`: chunked paging for .rad, streaming for .sog, buffered otherwise. */
+export function streamModeFor(url: string, lod: boolean): StreamMode {
+  const ext = splatExtension(url);
+  if (ext === "rad" && lod) return "paged-rad";
+  if (ext === "sog") return "stream-sog";
+  return "buffered";
+}
 
 export class SplatLoadError extends Error {}
 
@@ -54,6 +67,240 @@ export class Flight {
 
 export interface LoadResult {
   warning?: string;
+  mode?: StreamMode;
+}
+
+export interface PortalMeshHandle {
+  dispose(): void;
+  position?: { set(x: number, y: number, z: number): unknown };
+}
+
+export type PortalLoadStatus = "idle" | "loading" | "ready" | "error";
+
+export interface PortalSnapshot {
+  id: string;
+  name: string;
+  splat: string;
+  mode: StreamMode;
+  status: PortalLoadStatus;
+  distance: number;
+  error?: string;
+}
+
+export type PortalMeshLoader<T extends PortalMeshHandle = SplatMesh> = (
+  portal: RoomPortal,
+  opts: { lod: boolean; mode: StreamMode; signal: AbortSignal },
+) => Promise<T>;
+
+export interface PortalStreamerOptions<T extends PortalMeshHandle = SplatMesh> {
+  lod?: boolean;
+  maxLoaded?: number;
+  maxConcurrent?: number;
+  loader: PortalMeshLoader<T>;
+  onAttach?: (portal: RoomPortal, mesh: T) => void;
+  onDetach?: (portal: RoomPortal, mesh: T) => void;
+  onChange?: () => void;
+}
+
+interface PortalEntry<T extends PortalMeshHandle> {
+  portal: RoomPortal;
+  mode: StreamMode;
+  status: PortalLoadStatus;
+  distance: number;
+  lastTouched: number;
+  mesh?: T;
+  abort?: AbortController;
+  error?: string;
+}
+
+/**
+ * Proximity-driven progressive multi-room portal streamer with hysteresis and WebGL2 VRAM LRU budget.
+ * Rooms stream in when the camera enters `prefetch_distance` (prioritising `.rad` paged LoD and
+ * `.sog` streaming captures) and evict cleanly once beyond `unload_distance` or over the room cap.
+ */
+export class PortalStreamer<T extends PortalMeshHandle = SplatMesh> {
+  private readonly entries = new Map<string, PortalEntry<T>>();
+  private readonly lod: boolean;
+  private readonly maxLoaded: number;
+  private readonly maxConcurrent: number;
+  private readonly loader: PortalMeshLoader<T>;
+  private readonly onAttach?: (portal: RoomPortal, mesh: T) => void;
+  private readonly onDetach?: (portal: RoomPortal, mesh: T) => void;
+  private readonly onChange?: () => void;
+  private tick = 0;
+  private disposed = false;
+
+  constructor(options: PortalStreamerOptions<T>) {
+    this.lod = options.lod ?? true;
+    this.maxLoaded = Math.max(1, options.maxLoaded ?? DEFAULT_MAX_PORTAL_ROOMS);
+    this.maxConcurrent = Math.max(1, options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_STREAMS);
+    this.loader = options.loader;
+    this.onAttach = options.onAttach;
+    this.onDetach = options.onDetach;
+    this.onChange = options.onChange;
+  }
+
+  /** Replaces the active portal list, reusing already-loaded rooms whose splat URL has not changed. */
+  setPortals(portals: RoomPortal[] | undefined): void {
+    const nextIds = new Set((portals ?? []).map((p) => p.id));
+    for (const [id, entry] of this.entries) {
+      if (!nextIds.has(id)) {
+        this.unloadEntry(entry);
+        this.entries.delete(id);
+      }
+    }
+    for (const portal of portals ?? []) {
+      const existing = this.entries.get(portal.id);
+      const mode = streamModeFor(portal.splat, this.lod);
+      if (existing && existing.portal.splat === portal.splat) {
+        existing.portal = portal;
+        existing.mode = mode;
+        if (existing.mesh && portal.offset) {
+          existing.mesh.position?.set(portal.offset[0], portal.offset[1], portal.offset[2]);
+        }
+        continue;
+      }
+      if (existing) this.unloadEntry(existing);
+      this.entries.set(portal.id, {
+        portal,
+        mode,
+        status: "idle",
+        distance: Infinity,
+        lastTouched: 0,
+      });
+    }
+  }
+
+  /** Updates camera-to-portal distances, starts progressive loads inside prefetch radius, and evicts distant rooms. */
+  update(cameraCapturePos: Vec3): PortalSnapshot[] {
+    if (this.disposed) return [];
+    this.tick++;
+    const [cx, cy, cz] = cameraCapturePos;
+
+    for (const entry of this.entries.values()) {
+      const [ax, ay, az] = entry.portal.anchor;
+      entry.distance = Math.hypot(cx - ax, cy - ay, cz - az);
+      if (entry.distance <= entry.portal.prefetch_distance) {
+        entry.lastTouched = this.tick;
+      } else if (entry.distance > entry.portal.unload_distance && (entry.status === "ready" || entry.status === "loading")) {
+        this.unloadEntry(entry);
+      }
+    }
+
+    this.scheduleCandidates();
+    this.evictOverBudget();
+    return this.snapshots();
+  }
+
+  /** Prioritises loading a specific portal immediately (e.g. on user navigation) and returns its config. */
+  enterPortal(id: string): RoomPortal | undefined {
+    const entry = this.entries.get(id);
+    if (!entry || this.disposed) return undefined;
+    entry.lastTouched = ++this.tick;
+    if (entry.status === "idle" || entry.status === "error") {
+      this.startLoad(entry);
+    }
+    return entry.portal;
+  }
+
+  snapshots(): PortalSnapshot[] {
+    return [...this.entries.values()].map((e) => ({
+      id: e.portal.id,
+      name: e.portal.name,
+      splat: e.portal.splat,
+      mode: e.mode,
+      status: e.status,
+      distance: e.distance,
+      ...(e.error ? { error: e.error } : {}),
+    }));
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const entry of this.entries.values()) this.unloadEntry(entry);
+    this.entries.clear();
+  }
+
+  private scheduleCandidates(): void {
+    let activeLoads = 0;
+    const withinPrefetch: PortalEntry<T>[] = [];
+    for (const entry of this.entries.values()) {
+      if (entry.status === "loading") activeLoads++;
+      if (entry.distance <= entry.portal.prefetch_distance) {
+        withinPrefetch.push(entry);
+      }
+    }
+    // Nearest first; progressive .rad / .sog formats break ties ahead of buffered captures.
+    const modeRank = (mode: StreamMode) => (mode === "paged-rad" ? 0 : mode === "stream-sog" ? 1 : 2);
+    withinPrefetch.sort((a, b) => a.distance - b.distance || modeRank(a.mode) - modeRank(b.mode));
+    // Cap desired portals at maxLoaded so overlapping prefetch radii never thrash LRU eviction.
+    const desired = withinPrefetch.slice(0, this.maxLoaded);
+    for (const entry of desired) {
+      if (entry.status !== "idle") continue;
+      if (activeLoads >= this.maxConcurrent) break;
+      this.startLoad(entry);
+      activeLoads++;
+    }
+  }
+
+  private startLoad(entry: PortalEntry<T>): void {
+    const abort = new AbortController();
+    entry.abort = abort;
+    entry.status = "loading";
+    entry.error = undefined;
+    this.onChange?.();
+
+    void this.loader(entry.portal, { lod: this.lod, mode: entry.mode, signal: abort.signal }).then(
+      (mesh) => {
+        if (this.disposed || abort.signal.aborted || this.entries.get(entry.portal.id) !== entry) {
+          mesh.dispose();
+          return;
+        }
+        entry.abort = undefined;
+        entry.mesh = mesh;
+        entry.status = "ready";
+        entry.lastTouched = ++this.tick;
+        if (entry.portal.offset) {
+          mesh.position?.set(entry.portal.offset[0], entry.portal.offset[1], entry.portal.offset[2]);
+        }
+        this.onAttach?.(entry.portal, mesh);
+        this.evictOverBudget();
+        this.onChange?.();
+        this.scheduleCandidates();
+      },
+      (err: unknown) => {
+        if (this.disposed || abort.signal.aborted || this.entries.get(entry.portal.id) !== entry) return;
+        entry.abort = undefined;
+        entry.status = "error";
+        entry.error = err instanceof Error ? err.message : String(err);
+        this.onChange?.();
+        this.scheduleCandidates();
+      },
+    );
+  }
+
+  private evictOverBudget(): void {
+    const ready = [...this.entries.values()].filter((e) => e.status === "ready");
+    if (ready.length <= this.maxLoaded) return;
+    // Evict least recently used (furthest as tiebreak) until within the WebGL2 room budget.
+    ready.sort((a, b) => a.lastTouched - b.lastTouched || b.distance - a.distance);
+    while (ready.length > this.maxLoaded) {
+      const victim = ready.shift()!;
+      this.unloadEntry(victim);
+    }
+  }
+
+  private unloadEntry(entry: PortalEntry<T>): void {
+    entry.abort?.abort();
+    entry.abort = undefined;
+    if (entry.mesh) {
+      this.onDetach?.(entry.portal, entry.mesh);
+      entry.mesh.dispose();
+      entry.mesh = undefined;
+    }
+    entry.status = "idle";
+    entry.error = undefined;
+  }
 }
 
 export function webgl2Available(): boolean {
@@ -94,7 +341,7 @@ export function plyWarning(url: string, bytes: number): string | undefined {
   return `${url} is a ${mb} MB .ply. Export .spz from Scaniverse, or convert it with the ply-to-spz script in the RoomTwin README, for roughly a tenth of the size and a much faster load on tablets.`;
 }
 
-async function download(url: string, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<Uint8Array> {
+async function openFetch(url: string, signal: AbortSignal): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(url, { signal, credentials: "same-origin" });
@@ -103,6 +350,11 @@ async function download(url: string, signal: AbortSignal, onProgress: (fraction:
     throw new SplatLoadError(`Could not reach ${url}: ${(err as Error).message}. Check your connection to Home Assistant.`);
   }
   if (!response.ok) throw new SplatLoadError(httpErrorMessage(url, response.status, response.statusText));
+  return response;
+}
+
+async function download(url: string, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<Uint8Array> {
+  const response = await openFetch(url, signal);
 
   const total = Number(response.headers.get("content-length")) || 0;
   if (!response.body || !total) return new Uint8Array(await response.arrayBuffer());
@@ -135,6 +387,85 @@ async function download(url: string, signal: AbortSignal, onProgress: (fraction:
     onProgress(received / total);
   }
   return received === total ? bytes : bytes.subarray(0, received);
+}
+
+/**
+ * Loads a SplatMesh using the best WebGL2-compatible transport:
+ * - `.rad` (with LoD enabled): native Spark chunked progressive paging (`url` + `paged: true`).
+ * - `.sog`: progressive `ReadableStream` ingestion when supported by the runtime, falling back to bytes.
+ * - All other formats (`.spz`, `.ply`, `.splat`, `.ksplat`): buffered download with progress.
+ */
+async function createSplatMesh(
+  url: string,
+  { lod, signal, onProgress }: { lod: boolean; signal: AbortSignal; onProgress: (fraction: number) => void },
+): Promise<{ mesh: SplatMesh; mode: StreamMode; warning?: string }> {
+  const mode = streamModeFor(url, lod);
+  const fileName = url.split(/[?#]/)[0].split("/").pop() || url;
+  let mesh: SplatMesh;
+  let warning: string | undefined;
+
+  if (mode === "paged-rad") {
+    mesh = new SplatMesh({
+      url,
+      fileName,
+      paged: true,
+      minRaycastOpacity: MIN_RAYCAST_OPACITY,
+    });
+  } else if (mode === "stream-sog") {
+    const response = await openFetch(url, signal);
+    const total = Number(response.headers.get("content-length")) || 0;
+    if (response.body && typeof TransformStream === "function") {
+      let received = 0;
+      const progressStream = response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            received += chunk.length;
+            if (total > 0) onProgress(Math.min(1, received / total));
+            controller.enqueue(chunk);
+          },
+        }),
+      );
+      mesh = new SplatMesh({
+        stream: progressStream,
+        streamLength: total || undefined,
+        fileName,
+        minRaycastOpacity: MIN_RAYCAST_OPACITY,
+        lod: lod ? true : undefined,
+      });
+    } else {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      onProgress(1);
+      mesh = new SplatMesh({
+        fileBytes: bytes,
+        fileName,
+        minRaycastOpacity: MIN_RAYCAST_OPACITY,
+        lod: lod ? true : undefined,
+      });
+    }
+  } else {
+    const bytes = await download(url, signal, onProgress);
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    warning = plyWarning(url, bytes.length);
+    mesh = new SplatMesh({
+      fileBytes: bytes,
+      fileName,
+      minRaycastOpacity: MIN_RAYCAST_OPACITY,
+      lod: lod && splatExtension(url) !== "rad" ? true : undefined,
+    });
+  }
+
+  try {
+    await mesh.initialized;
+  } catch (err) {
+    mesh.dispose();
+    throw new SplatLoadError(`Could not read ${url} as a splat file: ${(err as Error).message ?? err}`);
+  }
+  if (signal.aborted) {
+    mesh.dispose();
+    throw new DOMException("Aborted", "AbortError");
+  }
+  onProgress(1);
+  return { mesh, mode, warning };
 }
 
 /**
@@ -175,6 +506,8 @@ export class RoomScene {
   private flightStart = 0;
   private ceilingFlight: { from: number; to: number; final: number | undefined; start: number; ms: number } | null = null;
   private marked: { flight: Flight; start: number } | null = null;
+  private portalStreamer: PortalStreamer<SplatMesh> | null = null;
+  private lodEnabled = true;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -232,23 +565,9 @@ export class RoomScene {
     url: string,
     { lod, signal, onProgress }: { lod: boolean; signal: AbortSignal; onProgress: (fraction: number) => void },
   ): Promise<LoadResult> {
-    const bytes = await download(url, signal, onProgress);
-    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-    const fileName = url.split(/[?#]/)[0].split("/").pop() || url;
-    const mesh = new SplatMesh({
-      fileBytes: bytes,
-      fileName,
-      minRaycastOpacity: MIN_RAYCAST_OPACITY,
-      // .rad files carry their own LoD tree.
-      lod: lod && splatExtension(url) !== "rad" ? true : undefined,
-    });
-    try {
-      await mesh.initialized;
-    } catch (err) {
-      mesh.dispose();
-      throw new SplatLoadError(`Could not read ${url} as a splat file: ${(err as Error).message ?? err}`);
-    }
-    if (signal.aborted || this.disposed) {
+    this.lodEnabled = lod;
+    const { mesh, mode, warning } = await createSplatMesh(url, { lod, signal, onProgress });
+    if (this.disposed) {
       mesh.dispose();
       throw new DOMException("Aborted", "AbortError");
     }
@@ -257,7 +576,49 @@ export class RoomScene {
     this.bounds = null;
     this.root.add(mesh);
     this.requestRender();
-    return { warning: plyWarning(url, bytes.length) };
+    return { warning, mode };
+  }
+
+  /** Configures multi-room portals that progressively stream `.rad`/`.sog` rooms as the camera nears them. */
+  setPortals(portals: RoomPortal[] | undefined): void {
+    if (!portals?.length) {
+      this.portalStreamer?.dispose();
+      this.portalStreamer = null;
+      return;
+    }
+    if (!this.portalStreamer) {
+      this.portalStreamer = new PortalStreamer<SplatMesh>({
+        lod: this.lodEnabled,
+        loader: async (portal, { lod, signal }) => {
+          const { mesh } = await createSplatMesh(portal.splat, { lod, signal, onProgress: () => {} });
+          return mesh;
+        },
+        onAttach: (_portal, mesh) => {
+          this.root.add(mesh);
+          this.requestRender();
+        },
+        onDetach: (_portal, mesh) => {
+          this.root.remove(mesh);
+          this.requestRender();
+        },
+        onChange: () => this.requestRender(),
+      });
+    }
+    this.portalStreamer.setPortals(portals);
+    this.updatePortals();
+  }
+
+  /** Evaluates camera proximity to configured portals and streams/evicts linked rooms accordingly. */
+  updatePortals(): PortalSnapshot[] {
+    if (!this.portalStreamer) return [];
+    const toCapture = this.root.matrixWorld.clone().invert();
+    const camCapture = this.camera.position.clone().applyMatrix4(toCapture);
+    return this.portalStreamer.update([camCapture.x, camCapture.y, camCapture.z]);
+  }
+
+  /** Current streaming states of all configured multi-room portals. */
+  portalStates(): PortalSnapshot[] {
+    return this.portalStreamer?.snapshots() ?? [];
   }
 
   setLodScale(scale: number): void {
@@ -492,6 +853,31 @@ export class RoomScene {
     );
   }
 
+  /**
+   * Casts a ray in capture coordinates against the loaded splat mesh and returns the nearest hit
+   * distance within `maxDistance`, or null if unobstructed. Used for Step-1 light-occlusion probe baking.
+   */
+  castCaptureRay(origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number): number | null {
+    const mesh = this.mesh;
+    if (!mesh || maxDistance <= 0) return null;
+    this.root.updateMatrixWorld(true);
+    const worldOrigin = origin.clone().applyMatrix4(this.root.matrixWorld);
+    const worldTarget = origin.clone().addScaledVector(direction, 1).applyMatrix4(this.root.matrixWorld);
+    const worldDir = worldTarget.sub(worldOrigin);
+    const scale = worldDir.length();
+    if (scale < 1e-6) return null;
+    worldDir.divideScalar(scale);
+    this.occlRay.set(worldOrigin, worldDir);
+    this.occlRay.near = 0;
+    this.occlRay.far = maxDistance * scale;
+    return this.withRaycastEncoding(() => {
+      const hit = this.occlRay
+        .intersectObject(mesh, false)
+        .find((h) => this.ceilingHeight === undefined || h.point.y <= this.ceilingHeight);
+      return hit ? hit.distance / scale : null;
+    });
+  }
+
   /** Runs `fn` while Spark's LoD splats are decoded for raycasts, which without the swap let rays pass through walls. */
   private withRaycastEncoding<T>(fn: () => T): T {
     const mesh = this.mesh!;
@@ -631,6 +1017,7 @@ export class RoomScene {
       this.updateCeiling();
     }
     this.controls.update();
+    if (this.portalStreamer) this.updatePortals();
     this.renderer.render(this.scene, this.camera);
     this.renders++;
     this.onRender?.();
@@ -640,6 +1027,8 @@ export class RoomScene {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    this.portalStreamer?.dispose();
+    this.portalStreamer = null;
     this.clearHelpers();
     this.controls.dispose();
     this.mesh?.dispose();

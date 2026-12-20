@@ -1,9 +1,28 @@
 import * as THREE from "three";
 import { SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType } from "@sparkjsdev/spark";
-import { AMBIENT_DEFAULTS, type AmbientConfig, type LightBinding } from "./config";
+import { AMBIENT_DEFAULTS, round4, type AmbientConfig, type LightBinding, type OcclusionProbe, type Vec3 } from "./config";
 import type { HassEntity } from "./hass";
 
 export type Rgb = [number, number, number];
+
+/** Capture-space visibility raycast returning the nearest occluder distance, or null if clear up to maxDistance. */
+export type VisibilityRaycast = (origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number) => number | null;
+
+export interface ProbeBakeOptions {
+  /** Number of Fibonacci-sphere ray directions to sample (default 24). */
+  samples?: number;
+  /** Minimum distance ignored around the lamp fixture itself (default min(0.08, radius * 0.1)). */
+  minDistance?: number;
+  /** Small setback from detected surfaces so light does not bleed through thin walls (default 0.02). */
+  wallBias?: number;
+  /** Re-bake even lights that already carry a baked probe or have occlude unset. */
+  force?: boolean;
+}
+
+export const DEFAULT_PROBE_SAMPLES = 24;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const MIN_PROBE_EXTENT = 0.05;
+const AXIS_CONE_COS = 0.7;
 
 // HA also reports rgb_color for a white bulb in color_temp mode, but the capture already shows that warmth.
 const COLOR_MODES = new Set(["hs", "xy", "rgb", "rgbw", "rgbww"]);
@@ -118,19 +137,173 @@ export function colorOf(state: HassEntity): Rgb | undefined {
   return validRgb(rgb) && !(typeof mode === "string" && !COLOR_MODES.has(mode)) ? rgb : undefined;
 }
 
+/** Deterministic, nearly uniform unit directions distributed over the sphere via a Fibonacci spiral. */
+export function fibonacciDirections(count: number): Vec3[] {
+  const n = Math.max(6, Math.floor(count));
+  const dirs: Vec3[] = [];
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n;
+    const radial = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = GOLDEN_ANGLE * i;
+    dirs.push([round4(Math.cos(theta) * radial), round4(y), round4(Math.sin(theta) * radial)]);
+  }
+  return dirs;
+}
+
+/**
+ * Step-1 baked light-occlusion visibility probe: casts directional rays from `origin` up to `radius`
+ * in capture coordinates and records per-direction clear distance, visibility ratio and conservative
+ * effective radius. Fully WebGL2-compatible (no WebGPU shaders required).
+ */
+export function bakeLightOcclusionProbe(
+  origin: Vec3,
+  radius: number,
+  raycast: VisibilityRaycast,
+  options: ProbeBakeOptions = {},
+): OcclusionProbe {
+  const samples = options.samples ?? DEFAULT_PROBE_SAMPLES;
+  const minDistance = options.minDistance ?? Math.min(0.08, radius * 0.1);
+  const wallBias = options.wallBias ?? 0.02;
+  const directions = fibonacciDirections(samples);
+  const o = new THREE.Vector3().fromArray(origin);
+  const d = new THREE.Vector3();
+  const distances: number[] = [];
+  const visibility: number[] = [];
+
+  for (const dir of directions) {
+    d.fromArray(dir).normalize();
+    const hit = raycast(o, d, radius);
+    const clear =
+      hit !== null && Number.isFinite(hit) && hit > minDistance && hit < radius
+        ? Math.max(minDistance, hit - wallBias)
+        : radius;
+    distances.push(round4(clear));
+    visibility.push(round4(Math.min(1, Math.max(0, clear / radius))));
+  }
+
+  const mean_visibility = round4(visibility.reduce((sum, v) => sum + v, 0) / visibility.length);
+  const sorted = [...distances].sort((a, b) => a - b);
+  // 75th percentile preserves open-room reach while shrinking a fixture boxed into a tight alcove.
+  const p75 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.75))];
+  const effective_radius = round4(Math.max(Math.min(MIN_PROBE_EXTENT, radius), p75));
+
+  return { directions, distances, visibility, mean_visibility, effective_radius };
+}
+
+/**
+ * Fits an axis-aligned WebGL2 ellipsoid (centre + semi-axes) from a baked occlusion probe so a
+ * spherical light stops cleanly at nearby walls while keeping full reach into open directions.
+ */
+export function fitOcclusionEllipsoid(
+  origin: Vec3,
+  radius: number,
+  probe: OcclusionProbe,
+): { center: Vec3; semiAxes: Vec3; occluded: boolean } {
+  const minExtent = Math.min(radius, MIN_PROBE_EXTENT);
+  const posMax: Vec3 = [-1, -1, -1];
+  const negMax: Vec3 = [-1, -1, -1];
+
+  for (let i = 0; i < probe.directions.length; i++) {
+    const dist = Math.min(radius, Math.max(0, probe.distances[i]));
+    const clear = dist >= radius - 1e-4;
+    const dir = probe.directions[i];
+    const len = Math.hypot(dir[0], dir[1], dir[2]);
+    if (len < 1e-6) continue;
+    for (let axis = 0; axis < 3; axis++) {
+      const comp = dir[axis] / len;
+      if (comp >= AXIS_CONE_COS) {
+        const reach = clear ? radius : Math.max(minExtent, comp * dist);
+        posMax[axis] = Math.max(posMax[axis], reach);
+      } else if (comp <= -AXIS_CONE_COS) {
+        const reach = clear ? radius : Math.max(minExtent, -comp * dist);
+        negMax[axis] = Math.max(negMax[axis], reach);
+      }
+    }
+  }
+
+  const posReach: Vec3 = [
+    posMax[0] >= 0 ? posMax[0] : radius,
+    posMax[1] >= 0 ? posMax[1] : radius,
+    posMax[2] >= 0 ? posMax[2] : radius,
+  ];
+  const negReach: Vec3 = [
+    negMax[0] >= 0 ? negMax[0] : radius,
+    negMax[1] >= 0 ? negMax[1] : radius,
+    negMax[2] >= 0 ? negMax[2] : radius,
+  ];
+  const occluded =
+    posReach.some((r) => r < radius - 1e-4) || negReach.some((r) => r < radius - 1e-4);
+
+  const center: Vec3 = [
+    origin[0] + (posReach[0] - negReach[0]) / 2,
+    origin[1] + (posReach[1] - negReach[1]) / 2,
+    origin[2] + (posReach[2] - negReach[2]) / 2,
+  ];
+  const semiAxes: Vec3 = [
+    Math.max(minExtent, (posReach[0] + negReach[0]) / 2),
+    Math.max(minExtent, (posReach[1] + negReach[1]) / 2),
+    Math.max(minExtent, (posReach[2] + negReach[2]) / 2),
+  ];
+  return { center, semiAxes, occluded };
+}
+
+/**
+ * Estimates visibility in [0, 1] from a light at `origin` to `target` against a baked probe using
+ * cosine-weighted directional interpolation of the probe's measured clear distances.
+ */
+export function evaluateProbeVisibility(
+  probe: OcclusionProbe,
+  origin: Vec3,
+  target: Vec3,
+  radius: number,
+): number {
+  const dx = target[0] - origin[0];
+  const dy = target[1] - origin[1];
+  const dz = target[2] - origin[2];
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-6) return 1;
+  if (dist > radius) return 0;
+
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const uz = dz / dist;
+  let weightSum = 0;
+  let reachSum = 0;
+
+  for (let i = 0; i < probe.directions.length; i++) {
+    const dir = probe.directions[i];
+    const len = Math.hypot(dir[0], dir[1], dir[2]);
+    if (len < 1e-6) continue;
+    const cos = (ux * dir[0] + uy * dir[1] + uz * dir[2]) / len;
+    if (cos <= 0.25) continue;
+    const w = cos * cos * cos * cos;
+    weightSum += w;
+    reachSum += w * probe.distances[i];
+  }
+
+  if (weightSum === 0) return probe.mean_visibility;
+  const expectedReach = reachSum / weightSum;
+  if (dist <= expectedReach) return 1;
+  // Soft penumbra falloff across 15% of radius beyond the blocker distance.
+  const margin = Math.max(0.05, radius * 0.15);
+  return Math.max(0, 1 - (dist - expectedReach) / margin);
+}
+
 interface LightEdit {
   edit: SplatEdit;
   sdf: SplatEditSdf;
 }
 
 /**
- * One MULTIPLY SplatEdit with a single soft shape per bound light: a sphere, or a capsule from
- * `anchor` to `end` for lights along stairs and hallways. The edits are children of `parent`
- * (the SplatMesh), so anchors are in the capture's own coordinates.
+ * One MULTIPLY SplatEdit with a single soft shape per bound light: a sphere, an occlusion-fitted
+ * ellipsoid when a visibility probe detects nearby walls, or a capsule from `anchor` to `end` for
+ * lights along stairs and hallways. The edits are children of `parent` (the SplatMesh), so anchors
+ * are in the capture's own coordinates.
  */
 export class LightRig {
   private edits: LightEdit[] = [];
   private bindings: LightBinding[] = [];
+  private probes: (OcclusionProbe | undefined)[] = [];
   private ambient?: AmbientConfig;
   private ambientEdit: SplatEdit | null = null;
   private ambientSdf: SplatEditSdf | null = null;
@@ -164,9 +337,54 @@ export class LightRig {
     }
   }
 
+  private configureShape(index: number): void {
+    const binding = this.bindings[index];
+    const { edit, sdf } = this.edits[index];
+    const probe = this.probes[index];
+    edit.name = `roomtwin ${binding.entity}`;
+
+    if (binding.end) {
+      // A capsule: Spark's SDF takes a segment of full length scale.y along local +Y.
+      const effectiveRadius = probe ? Math.min(binding.radius, probe.effective_radius) : binding.radius;
+      edit.softEdge = Math.min(binding.soft_edge, 2 * effectiveRadius);
+      sdf.radius = effectiveRadius;
+      this.dir.fromArray(binding.end).sub(this.start.fromArray(binding.anchor));
+      const length = this.dir.length();
+      sdf.type = SplatEditSdfType.CAPSULE;
+      sdf.scale.set(1, length, 1);
+      sdf.quaternion.setFromUnitVectors(Y_AXIS, this.dir.normalize());
+      sdf.position.copy(this.start).addScaledVector(this.dir, length / 2);
+      return;
+    }
+
+    if (probe) {
+      const { center, semiAxes, occluded } = fitOcclusionEllipsoid(binding.anchor, binding.radius, probe);
+      if (occluded) {
+        const minAxis = Math.min(...semiAxes);
+        // Spark's ELLIPSOID uses scale as its semi-axes (rx, ry, rz) with unit base radius.
+        edit.softEdge = Math.min(binding.soft_edge, 2 * minAxis);
+        sdf.type = SplatEditSdfType.ELLIPSOID;
+        sdf.radius = 1;
+        sdf.scale.set(semiAxes[0], semiAxes[1], semiAxes[2]);
+        sdf.quaternion.identity();
+        sdf.position.fromArray(center);
+        return;
+      }
+    }
+
+    // The fade is centred on the surface, so any wider and even the middle of the shape stops taking the full colour.
+    edit.softEdge = Math.min(binding.soft_edge, 2 * binding.radius);
+    sdf.radius = binding.radius;
+    sdf.type = SplatEditSdfType.SPHERE;
+    sdf.scale.set(1, 1, 1);
+    sdf.quaternion.identity();
+    sdf.position.copy(this.start.fromArray(binding.anchor));
+  }
+
   /** Creates, moves or removes edits to match `bindings`, reusing existing ones by index. */
   setBindings(bindings: LightBinding[]): void {
     this.bindings = bindings;
+    this.probes = bindings.map((b) => b.occlusion_probe);
     while (this.edits.length > bindings.length) {
       const { edit } = this.edits.pop()!;
       this.parent.remove(edit);
@@ -178,27 +396,46 @@ export class LightRig {
       this.parent.add(edit);
       this.edits.push({ edit, sdf });
     }
-    bindings.forEach((binding, i) => {
-      const { edit, sdf } = this.edits[i];
-      edit.name = `roomtwin ${binding.entity}`;
-      // The fade is centred on the surface, so any wider and even the middle of the shape stops taking the full colour.
-      edit.softEdge = Math.min(binding.soft_edge, 2 * binding.radius);
-      sdf.radius = binding.radius;
-      if (binding.end) {
-        // A capsule: Spark's SDF takes a segment of full length scale.y along local +Y.
-        this.dir.fromArray(binding.end).sub(this.start.fromArray(binding.anchor));
-        const length = this.dir.length();
-        sdf.type = SplatEditSdfType.CAPSULE;
-        sdf.scale.set(1, length, 1);
-        sdf.quaternion.setFromUnitVectors(Y_AXIS, this.dir.normalize());
-        sdf.position.copy(this.start).addScaledVector(this.dir, length / 2);
-      } else {
-        sdf.type = SplatEditSdfType.SPHERE;
-        sdf.scale.set(1, 1, 1);
-        sdf.quaternion.identity();
-        sdf.position.copy(this.start.fromArray(binding.anchor));
-      }
-    });
+    for (let i = 0; i < bindings.length; i++) {
+      this.configureShape(i);
+    }
+  }
+
+  /**
+   * Bakes Step-1 directional visibility probes for lights with `occlude: true` (or all lights when
+   * `options.force` is true) using `raycast`, and updates their WebGL2 SDF volumes immediately.
+   * Returns the number of probes baked.
+   */
+  bakeProbes(raycast: VisibilityRaycast, options: ProbeBakeOptions = {}): number {
+    let baked = 0;
+    for (let i = 0; i < this.bindings.length; i++) {
+      const binding = this.bindings[i];
+      if (!options.force && (!binding.occlude || this.probes[i])) continue;
+      const origin: Vec3 = binding.end
+        ? [
+            (binding.anchor[0] + binding.end[0]) / 2,
+            (binding.anchor[1] + binding.end[1]) / 2,
+            (binding.anchor[2] + binding.end[2]) / 2,
+          ]
+        : binding.anchor;
+      this.probes[i] = bakeLightOcclusionProbe(origin, binding.radius, raycast, options);
+      this.configureShape(i);
+      baked++;
+    }
+    return baked;
+  }
+
+  /** Returns the active baked visibility probe for light `index`, if any. */
+  getProbe(index: number): OcclusionProbe | undefined {
+    return this.probes[index];
+  }
+
+  /** Visibility in [0, 1] from light `index` to `point`, or 1 when no occlusion probe is baked. */
+  visibilityAt(index: number, point: Vec3): number {
+    const binding = this.bindings[index];
+    const probe = this.probes[index];
+    if (!binding || !probe) return 1;
+    return evaluateProbeVisibility(probe, binding.anchor, point, binding.radius);
   }
 
   /** Recolours ambient and every light from `states`. Returns true if any colour changed. */

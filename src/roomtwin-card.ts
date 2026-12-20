@@ -436,11 +436,16 @@ export class RoomTwinCard extends LitElement {
     scene.setOrientation(config.up, config.floor);
     scene.setCeilingCut(ceilingCut);
     scene.setLodScale(config.lod_scale);
+    scene.setPortals(config.portals);
     this.lights.setAmbient(config.ambient);
     this.lights.setBindings(config.lights);
+    if (config.lights.some((l) => l.occlude && !l.occlusion_probe)) {
+      this.lights.bakeProbes((origin, dir, maxDist) => scene.castCaptureRay(origin, dir, maxDist));
+    }
     this.lights.applyStates(this._hass?.states ?? {});
     // Editing mid-flight leaves the flight to land.
     if (motion || !scene.flying) scene.setView(view, motion ?? "jump");
+    scene.updatePortals();
     scene.requestRender();
   }
 

@@ -1,7 +1,17 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType } from "@sparkjsdev/spark";
-import { LightRig, ambientFactor, compensatedLightColor, lightColor, type Rgb } from "../src/lights";
+import {
+  LightRig,
+  ambientFactor,
+  bakeLightOcclusionProbe,
+  compensatedLightColor,
+  evaluateProbeVisibility,
+  fibonacciDirections,
+  fitOcclusionEllipsoid,
+  lightColor,
+  type Rgb,
+} from "../src/lights";
 import type { AmbientConfig, Vec3 } from "../src/config";
 import { entity } from "./helpers";
 
@@ -275,5 +285,88 @@ describe("compensatedLightColor", () => {
     const mult = compensatedLightColor(entity("light.a", "off"), 0.25, 0.5);
     expectRgb(mult, [0.5, 0.5, 0.5]);
     expect(0.5 * mult[0]).toBeCloseTo(0.25, 4);
+  });
+});
+
+describe("baked light-occlusion visibility probes", () => {
+  test("fibonacciDirections produces deterministic unit vectors covering all axes", () => {
+    const dirs = fibonacciDirections(24);
+    expect(dirs).toHaveLength(24);
+    for (const d of dirs) {
+      expect(Math.hypot(d[0], d[1], d[2])).toBeCloseTo(1, 3);
+    }
+    expect(dirs.some((d) => d[0] > 0.7)).toBe(true);
+    expect(dirs.some((d) => d[0] < -0.7)).toBe(true);
+    expect(dirs.some((d) => d[1] > 0.7)).toBe(true);
+    expect(dirs.some((d) => d[1] < -0.7)).toBe(true);
+  });
+
+  test("bakeLightOcclusionProbe clips rays against a wall plane and preserves open directions", () => {
+    // Wall plane at x = 0.6; open space in all other directions.
+    const wallAt = 0.6;
+    const probe = bakeLightOcclusionProbe(
+      [0, 1, 0],
+      2.0,
+      (origin, dir, maxDist) => {
+        if (dir.x <= 1e-4) return null;
+        const t = (wallAt - origin.x) / dir.x;
+        return t > 0 && t < maxDist ? t : null;
+      },
+      { samples: 32, wallBias: 0.02 },
+    );
+    expect(probe.directions).toHaveLength(32);
+    expect(probe.mean_visibility).toBeLessThan(1);
+    expect(probe.mean_visibility).toBeGreaterThan(0.5);
+
+    const fit = fitOcclusionEllipsoid([0, 1, 0], 2.0, probe);
+    expect(fit.occluded).toBe(true);
+    // +X stops near wallAt - wallBias (~0.58), -X still reaches -2.0.
+    expect(fit.center[0] + fit.semiAxes[0]).toBeLessThanOrEqual(wallAt);
+    expect(fit.center[0] - fit.semiAxes[0]).toBeCloseTo(-2.0, 2);
+    // Open Y and Z axes keep full radius.
+    expect(fit.semiAxes[1]).toBeCloseTo(2.0, 2);
+    expect(fit.semiAxes[2]).toBeCloseTo(2.0, 2);
+
+    // Visibility behind the wall (x = 1.2) drops to 0, while open side (-1.2) stays 1.
+    expect(evaluateProbeVisibility(probe, [0, 1, 0], [-1.2, 1, 0], 2.0)).toBe(1);
+    expect(evaluateProbeVisibility(probe, [0, 1, 0], [1.2, 1, 0], 2.0)).toBe(0);
+  });
+
+  test("LightRig fits WebGL2 ELLIPSOID for occluded spherical light and shrinks radius for occluded capsule", () => {
+    const parent = new THREE.Object3D();
+    const rig = new LightRig(parent);
+    rig.setBindings([
+      { entity: "light.wall_lamp", anchor: [0, 1, 0], radius: 2.0, soft_edge: 0.5, off_dim: 0.45, occlude: true },
+      { entity: "light.hall_strip", anchor: [0, 2, 0], end: [0, 2, 3], radius: 1.5, soft_edge: 0.4, off_dim: 0.45, occlude: true },
+      { entity: "light.open_lamp", anchor: [0, 1, 0], radius: 1.5, soft_edge: 0.4, off_dim: 0.45 },
+    ]);
+
+    // Wall at x = 0.5 and box around hall strip at radius 0.6.
+    const baked = rig.bakeProbes((origin, dir, maxDist) => {
+      if (origin.z > 1) return Math.min(0.6, maxDist);
+      if (dir.x > 1e-4) {
+        const t = (0.5 - origin.x) / dir.x;
+        return t > 0 && t < maxDist ? t : null;
+      }
+      return null;
+    });
+    expect(baked).toBe(2);
+    expect(rig.getProbe(0)).toBeDefined();
+    expect(rig.getProbe(1)).toBeDefined();
+    expect(rig.getProbe(2)).toBeUndefined();
+
+    const sphereSdf = parent.children[0].children[0] as SplatEditSdf;
+    expect(sphereSdf.type).toBe(SplatEditSdfType.ELLIPSOID);
+    expect(sphereSdf.position.x + sphereSdf.scale.x).toBeLessThanOrEqual(0.5);
+    expect(rig.visibilityAt(0, [1.2, 1, 0])).toBe(0);
+    expect(rig.visibilityAt(0, [-1.0, 1, 0])).toBe(1);
+
+    const capsuleSdf = parent.children[1].children[0] as SplatEditSdf;
+    expect(capsuleSdf.type).toBe(SplatEditSdfType.CAPSULE);
+    expect(capsuleSdf.radius).toBeLessThan(0.65);
+
+    const openSdf = parent.children[2].children[0] as SplatEditSdf;
+    expect(openSdf.type).toBe(SplatEditSdfType.SPHERE);
+    expect(rig.visibilityAt(2, [5, 5, 5])).toBe(1);
   });
 });

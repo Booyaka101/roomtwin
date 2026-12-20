@@ -13,12 +13,45 @@ export interface PinBinding {
   double_tap_action?: ActionConfig;
 }
 
+export interface OcclusionProbe {
+  /** Unit directions sampled from the light anchor in capture coordinates. */
+  directions: Vec3[];
+  /** Unoccluded reach measured along each direction (capture units). */
+  distances: number[];
+  /** Per-direction visibility factor in [0, 1] (distance / radius). */
+  visibility: number[];
+  /** Mean visibility ratio in [0, 1] across sampled directions. */
+  mean_visibility: number;
+  /** Conservative effective radius clipped by nearby occluders. */
+  effective_radius: number;
+}
+
 export interface LightBinding extends PinBinding {
   radius: number;
   soft_edge: number;
   off_dim: number;
   /** When set, the light is a capsule from `anchor` to here, for stairs and hallways. */
   end?: Vec3;
+  /** When true, bake a directional visibility probe from the splat on load so light stops at walls. */
+  occlude?: boolean;
+  /** Optional pre-baked directional light-occlusion visibility probe. */
+  occlusion_probe?: OcclusionProbe;
+}
+
+export interface RoomPortal {
+  id: string;
+  name: string;
+  splat: string;
+  /** Portal doorway centre in the primary room's capture coordinates. */
+  anchor: Vec3;
+  /** Optional offset placing the linked room's capture frame in the primary room's capture coordinates. */
+  offset?: Vec3;
+  /** Camera distance (capture units) within which the linked room begins streaming. */
+  prefetch_distance: number;
+  /** Camera distance (capture units) beyond which the linked room is evicted from WebGL2 memory. */
+  unload_distance: number;
+  /** Optional camera viewpoint when stepping through the portal. */
+  camera?: CameraView;
 }
 
 export interface CameraView {
@@ -54,6 +87,7 @@ export interface RoomTwinConfig {
   camera?: CameraView;
   ambient?: AmbientConfig;
   views?: CameraPreset[];
+  portals?: RoomPortal[];
   lights: LightBinding[];
   pins: PinBinding[];
   view_layout?: unknown;
@@ -76,19 +110,25 @@ export const AMBIENT_DEFAULTS = { night_dim: 0.45, day_dim: 1.0, min_lux: 5, max
 
 export const MAX_VIEWS = 12;
 
+export const MAX_PORTALS = 16;
+
+export const PORTAL_DEFAULTS = { prefetch_distance: 4.0, unload_distance: 8.0 };
+
 export const SPLAT_EXTENSIONS = ["spz", "ply", "splat", "ksplat", "sog", "rad"];
 
 export const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 export const ICON = /^[\w-]+:[\w-]+$/;
 
 const TOP_KEYS = [
-  "type", "splat", "up", "floor", "ceiling_cut", "aspect_ratio", "lod", "lod_scale", "occlude_pins", "camera", "ambient", "views", "lights", "pins",
+  "type", "splat", "up", "floor", "ceiling_cut", "aspect_ratio", "lod", "lod_scale", "occlude_pins", "camera", "ambient", "views", "portals", "lights", "pins",
   ...PASSTHROUGH,
 ];
 const PIN_KEYS = ["entity", "anchor", "name", "icon", "tap_action", "hold_action", "double_tap_action"];
-const LIGHT_KEYS = [...PIN_KEYS, "radius", "soft_edge", "off_dim", "end"];
+const LIGHT_KEYS = [...PIN_KEYS, "radius", "soft_edge", "off_dim", "end", "occlude", "occlusion_probe"];
+const PROBE_KEYS = ["directions", "distances", "visibility", "mean_visibility", "effective_radius"];
 const AMBIENT_KEYS = ["entity", "night_dim", "day_dim", "min_lux", "max_lux"];
 const VIEW_KEYS = ["name", "icon", "position", "target", "ceiling_cut"];
+const PORTAL_KEYS = ["id", "name", "splat", "anchor", "offset", "prefetch_distance", "unload_distance", "camera"];
 
 export interface BindingRef extends PinBinding {
   kind: "light" | "pin";
@@ -110,6 +150,34 @@ export class ConfigError extends Error {
     super(message);
     this.name = "ConfigError";
   }
+}
+
+export function round4(n: number): number {
+  const r = Math.round(n * 10_000) / 10_000;
+  return Object.is(r, -0) ? 0 : r;
+}
+
+/**
+ * Computes unit `up` normal and `floor` offset from three non-collinear floor points, oriented
+ * towards `viewer`. Returns null when the three points are collinear or degenerate.
+ */
+export function floorPlaneFromPoints(points: [Vec3, Vec3, Vec3], viewer: Vec3): { up: Vec3; floor: number } | null {
+  const [a, b, c] = points;
+  const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const ac: Vec3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const bc: Vec3 = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+  const nx = ab[1] * ac[2] - ab[2] * ac[1];
+  const ny = ab[2] * ac[0] - ab[0] * ac[2];
+  const nz = ab[0] * ac[1] - ab[1] * ac[0];
+  const nLen = Math.hypot(nx, ny, nz);
+  const longest = Math.max(Math.hypot(...ab), Math.hypot(...ac), Math.hypot(...bc));
+  if (longest < 1e-4 || nLen / longest ** 2 < 0.05) return null;
+  let up: Vec3 = [nx / nLen, ny / nLen, nz / nLen];
+  const toViewer = (viewer[0] - a[0]) * up[0] + (viewer[1] - a[1]) * up[1] + (viewer[2] - a[2]) * up[2];
+  if (toViewer < 0) up = [-up[0], -up[1], -up[2]];
+  const floor =
+    (up[0] * (a[0] + b[0] + c[0]) + up[1] * (a[1] + b[1] + c[1]) + up[2] * (a[2] + b[2] + c[2])) / 3;
+  return { up: [round4(up[0]), round4(up[1]), round4(up[2])], floor: round4(floor) };
 }
 
 /** Lower-cased extension of a URL's path, ignoring any query string or fragment. */
@@ -241,6 +309,42 @@ function binding(value: unknown, path: string, keys: readonly string[]) {
   return { raw: value, entity: entityId(value.entity, `${path}.entity`), anchor: vec3(value.anchor, `${path}.anchor`) };
 }
 
+function parseOcclusionProbe(value: unknown, path: string): OcclusionProbe {
+  if (!isObject(value)) throw new ConfigError(`${path} must be a mapping with directions and distances, got ${describe(value)}`);
+  checkKeys(value, PROBE_KEYS, `${path}.`);
+  const rawDirs = list(value.directions, `${path}.directions`);
+  const rawDists = list(value.distances, `${path}.distances`);
+  if (rawDirs.length === 0 || rawDirs.length !== rawDists.length) {
+    throw new ConfigError(`${path}.directions and ${path}.distances must be non-empty lists of equal length`);
+  }
+  const directions = rawDirs.map((d, idx) => vec3(d, `${path}.directions[${idx}]`));
+  const distances = rawDists.map((d, idx) => number(d, `${path}.distances[${idx}]`, { min: 0 }));
+  const rawVis = unset(value.visibility) ? undefined : list(value.visibility, `${path}.visibility`);
+  if (rawVis && rawVis.length !== directions.length) {
+    throw new ConfigError(`${path}.visibility must match ${path}.directions length (${directions.length}), got ${rawVis.length}`);
+  }
+  const maxDist = Math.max(...distances, 1e-6);
+  const visibility = rawVis
+    ? rawVis.map((v, idx) => number(v, `${path}.visibility[${idx}]`, { min: 0, max: 1 }))
+    : distances.map((d) => Math.min(1, d / maxDist));
+  const meanFallback = visibility.reduce((sum, v) => sum + v, 0) / visibility.length;
+  const mean_visibility = number(value.mean_visibility, `${path}.mean_visibility`, { min: 0, max: 1, fallback: meanFallback });
+  const effectiveFallback = distances.reduce((sum, d) => sum + d, 0) / distances.length;
+  const effective_radius = number(value.effective_radius, `${path}.effective_radius`, { min: 0.01, fallback: Math.max(0.01, effectiveFallback) });
+  return { directions, distances, visibility, mean_visibility, effective_radius };
+}
+
+function cameraView(value: unknown, path: string): CameraView {
+  if (!isObject(value)) throw new ConfigError(`${path} must have position and target, got ${describe(value)}`);
+  checkKeys(value, ["position", "target"], `${path}.`);
+  const position = vec3(value.position, `${path}.position`);
+  const target = vec3(value.target, `${path}.target`);
+  if (Math.hypot(position[0] - target[0], position[1] - target[1], position[2] - target[2]) < 1e-4) {
+    throw new ConfigError(`${path}.position and ${path}.target are the same point, and the camera has nowhere to look.`);
+  }
+  return { position, target };
+}
+
 function light(value: unknown, i: number): LightBinding {
   const path = `lights[${i}]`;
   const { raw, entity, anchor } = binding(value, path, LIGHT_KEYS);
@@ -248,7 +352,10 @@ function light(value: unknown, i: number): LightBinding {
   if (end && Math.hypot(end[0] - anchor[0], end[1] - anchor[1], end[2] - anchor[2]) < 1e-6) {
     throw new ConfigError(`${path}.end must be a different point from ${path}.anchor, or left out for a round light`);
   }
-  return {
+  if (!unset(raw.occlude) && typeof raw.occlude !== "boolean") {
+    throw new ConfigError(`${path}.occlude must be true or false, got ${describe(raw.occlude)}`);
+  }
+  const result: LightBinding = {
     entity,
     anchor,
     end,
@@ -257,6 +364,43 @@ function light(value: unknown, i: number): LightBinding {
     off_dim: number(raw.off_dim, `${path}.off_dim`, { min: 0, max: 1, fallback: LIGHT_DEFAULTS.off_dim }),
     ...overrides(raw, path),
   };
+  if (raw.occlude === true) result.occlude = true;
+  if (!unset(raw.occlusion_probe)) {
+    result.occlusion_probe = parseOcclusionProbe(raw.occlusion_probe, `${path}.occlusion_probe`);
+  }
+  return result;
+}
+
+function portal(value: unknown, i: number): RoomPortal {
+  const path = `portals[${i}]`;
+  if (!isObject(value)) throw new ConfigError(`${path} must be a mapping with id, splat and anchor, got ${describe(value)}`);
+  checkKeys(value, PORTAL_KEYS, `${path}.`);
+  if (unset(value.id) || typeof value.id !== "string" || value.id.trim() === "") {
+    throw new ConfigError(`${path}.id must be non-empty text, got ${describe(value.id)}`);
+  }
+  const id = value.id.trim();
+  const name = unset(value.name) || String(value.name).trim() === "" ? id : String(value.name).trim();
+  if (typeof value.splat !== "string" || value.splat.trim() === "") {
+    throw new ConfigError(`${path}.splat is required: the URL of the linked room capture`);
+  }
+  const splat = value.splat.trim();
+  const ext = splatExtension(splat);
+  if (!SPLAT_EXTENSIONS.includes(ext)) {
+    throw new ConfigError(`${path}.splat must end in ${SPLAT_EXTENSIONS.map((e) => "." + e).join(", ")}, got "${splat}"`);
+  }
+  const anchor = vec3(value.anchor, `${path}.anchor`);
+  const prefetch_distance = number(value.prefetch_distance, `${path}.prefetch_distance`, {
+    min: 0.1,
+    fallback: PORTAL_DEFAULTS.prefetch_distance,
+  });
+  const unload_distance = number(value.unload_distance, `${path}.unload_distance`, {
+    min: prefetch_distance,
+    fallback: Math.max(PORTAL_DEFAULTS.unload_distance, prefetch_distance),
+  });
+  const result: RoomPortal = { id, name, splat, anchor, prefetch_distance, unload_distance };
+  if (!unset(value.offset)) result.offset = vec3(value.offset, `${path}.offset`);
+  if (!unset(value.camera)) result.camera = cameraView(value.camera, `${path}.camera`);
+  return result;
 }
 
 function pin(value: unknown, i: number): PinBinding {
@@ -420,6 +564,22 @@ export function parseConfig(raw: unknown): RoomTwinConfig {
     }
     if (rawViews.length > 0) {
       config.views = rawViews.map(viewPreset);
+    }
+  }
+
+  if (!unset(raw.portals)) {
+    const rawPortals = list(raw.portals, "portals");
+    if (rawPortals.length > MAX_PORTALS) {
+      throw new ConfigError(`portals can have at most ${MAX_PORTALS} entries, got ${rawPortals.length}`);
+    }
+    if (rawPortals.length > 0) {
+      const portals = rawPortals.map(portal);
+      const seen = new Set<string>();
+      for (const p of portals) {
+        if (seen.has(p.id)) throw new ConfigError(`Duplicate portal id "${p.id}"`);
+        seen.add(p.id);
+      }
+      config.portals = portals;
     }
   }
 

@@ -7,6 +7,7 @@ import {
   LIGHT_DEFAULTS,
   MAX_VIEWS,
   bindingRefs,
+  floorPlaneFromPoints,
   type AmbientConfig,
   type BindingRef,
   type CameraPreset,
@@ -28,11 +29,6 @@ const MDI_MAP_MARKER =
 const MDI_CAMERA =
   "M4,4H7L9,2H15L17,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9Z";
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const length = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
-
 export function round(n: number, places = 4): number {
   const f = 10 ** places;
   const r = Math.round(n * f) / f;
@@ -45,22 +41,13 @@ export function round(n: number, places = 4): number {
  * offset along it, so `dot(up, p) - floor` is a point's height above the floor.
  */
 export function floorFromPoints(points: [Vec3, Vec3, Vec3], viewer: Vec3): { up: Vec3; floor: number } {
-  const [a, b, c] = points;
-  const ab = sub(b, a);
-  const ac = sub(c, a);
-  const normal = cross(ab, ac);
-  // |ab x ac| is twice the triangle's area. Against the longest side squared it is small for any sliver,
-  // whether the points are nearly in a line or two of them nearly coincide, and then the plane is mostly noise.
-  const longest = Math.max(length(ab), length(ac), length(sub(c, b)));
-  if (longest < 1e-4 || length(normal) / longest ** 2 < 0.05) {
+  const plane = floorPlaneFromPoints(points, viewer);
+  if (!plane) {
     throw new CollinearError(
       "Those three points are in a line or on top of each other. Tap three spots spread out across the floor, like the corners of a rug.",
     );
   }
-  let up = normal.map((n) => n / length(normal)) as Vec3;
-  if (dot(up, sub(viewer, a)) < 0) up = up.map((n) => -n) as Vec3;
-  const floor = (dot(up, a) + dot(up, b) + dot(up, c)) / 3;
-  return { up: up.map((n) => round(n)) as Vec3, floor: round(floor) };
+  return plane;
 }
 
 export interface RoomRanges {
@@ -144,7 +131,7 @@ function yamlLines(value: unknown, indent: string): string[] {
 
 /** The card config as the dashboard should store it, leaving out options that are at their default. */
 export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
-  const { type, splat, up, floor, ceiling_cut, aspect_ratio, lod, lod_scale, occlude_pins, camera, ambient, views, lights, pins, ...rest } = config;
+  const { type, splat, up, floor, ceiling_cut, aspect_ratio, lod, lod_scale, occlude_pins, camera, ambient, views, portals, lights, pins, ...rest } = config;
   // Only the card's own numbers pick up float noise from sliders and taps. Actions and other cards' options stay exact.
   const point = (v: Vec3) => v.map((n) => round(n));
   const serializedAmbient = ambient
@@ -171,6 +158,18 @@ export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
         ceiling_cut: v.ceiling_cut === undefined ? undefined : round(v.ceiling_cut),
       }))
     : undefined;
+  const serializedPortals = portals?.length
+    ? portals.map((p) => ({
+        id: p.id,
+        name: p.name === p.id ? undefined : p.name,
+        splat: p.splat,
+        anchor: point(p.anchor),
+        offset: p.offset ? point(p.offset) : undefined,
+        prefetch_distance: round(p.prefetch_distance),
+        unload_distance: round(p.unload_distance),
+        camera: p.camera && { position: point(p.camera.position), target: point(p.camera.target) },
+      }))
+    : undefined;
   const ordered = {
     type,
     splat,
@@ -184,8 +183,17 @@ export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
     camera: camera && { position: point(camera.position), target: point(camera.target) },
     ambient: serializedAmbient,
     views: serializedViews,
+    portals: serializedPortals,
     lights: lights.length
-      ? lights.map((b) => ({ ...b, anchor: point(b.anchor), end: b.end ? point(b.end) : undefined, radius: round(b.radius), soft_edge: round(b.soft_edge), off_dim: round(b.off_dim) }))
+      ? lights.map((b) => ({
+          ...b,
+          anchor: point(b.anchor),
+          end: b.end ? point(b.end) : undefined,
+          radius: round(b.radius),
+          soft_edge: round(b.soft_edge),
+          off_dim: round(b.off_dim),
+          occlude: b.occlude ? true : undefined,
+        }))
       : undefined,
     pins: pins.length ? pins.map((b) => ({ ...b, anchor: point(b.anchor) })) : undefined,
     ...rest,

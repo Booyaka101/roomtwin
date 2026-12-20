@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Step-1 baked light-occlusion visibility probes (`src/lights.ts`): deterministic Fibonacci-sphere directional ray visibility baking (`bakeLightOcclusionProbe`, `fitOcclusionEllipsoid`, `evaluateProbeVisibility`), opt-in `occlude: true` runtime baking and pre-baked `occlusion_probe` support using native WebGL2 Spark `SplatEditSdfType.ELLIPSOID` volumes and conservative capsule radii so lights stop at walls without WebGPU relighting.
+- Progressive `.rad`/`.sog` multi-room portal streaming (`src/scene.ts`): native Spark chunked LoD paging (`paged: true`) for `.rad` captures and `ReadableStream` ingestion for `.sog` captures, plus `PortalStreamer` and `portals` card configuration with proximity hysteresis, concurrent stream caps, abort-on-retreat, and WebGL2 VRAM LRU room eviction.
+- Zero-dependency roomscale calibration and anchor YAML config importer (`src/calibration.ts`): parses calibration manifests (`parseCalibrationYaml`, `importRoomscaleCalibration`), resolves 3-point `floor_points` via shared `floorPlaneFromPoints` geometry, applies metric `scale`, `origin` and `rotation_y_deg` transforms, and validates through `parseConfig`.
+
 ## 0.3.0
 
 - Optional ambient daylight lighting (`ambient`): bind `sun.sun` (smooth elevation ramp across civil twilight from -6 degrees to +15 degrees) or an illuminance `sensor.` entity (linear ramp between `min_lux` and `max_lux`) so the whole room dims softly at night and brightens during daytime. Bound lamps that are on compensate for ambient dimming so turning on a lamp at night genuinely lights its area instead of double-dimming.

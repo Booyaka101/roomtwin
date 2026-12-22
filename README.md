@@ -1,22 +1,80 @@
-# RoomTwin
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg">
+    <img alt="RoomTwin: Home Assistant card that shows a 3D Gaussian splat of your room with live lights and sensors pinned in place." src=".github/assets/banner-light.svg" width="100%">
+  </picture>
+</p>
 
-A Home Assistant dashboard card that shows a Gaussian splat of your actual room and puts your devices where they really are. Tap the lamp in the 3D view and the lamp turns on, and that part of the room brightens with it. Sensors float in place with their live readings.
+<p align="center">
+  <a href="https://booyaka101.github.io/roomtwin/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg">
+      <img alt="Live Demo" src=".github/assets/btn-1-light.svg" height="34">
+    </picture>
+  </a>&nbsp;
+  <a href="#quick-start">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg">
+      <img alt="Quick Start" src=".github/assets/btn-2-light.svg" height="34">
+    </picture>
+  </a>&nbsp;
+  <a href="https://github.com/Booyaka101/roomtwin/releases/latest">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg">
+      <img alt="Release v0.4.0" src=".github/assets/btn-3-light.svg" height="34">
+    </picture>
+  </a>
+</p>
 
-![Tapping the stairs light in a scanned playroom turns it off and the stairwell goes dark, then the room turns in 3D](https://raw.githubusercontent.com/Booyaka101/roomtwin/main/docs/tap-the-lamp.gif)
+<p align="center">
+  <a href="https://github.com/Booyaka101/roomtwin/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/roomtwin?style=flat-square&labelColor=181816&color=c24d2c"></a>
+  <a href="https://github.com/Booyaka101/roomtwin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/roomtwin/ci.yml?branch=main&style=flat-square&label=CI&labelColor=181816&color=1f6f4a"></a>
+  <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-Dashboard-1f6f4a?style=flat-square&labelColor=181816"></a>
+  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2024.11%2B-5c5a54?style=flat-square&labelColor=181816"></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-5c5a54?style=flat-square&labelColor=181816"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick Start</a>&nbsp;&middot;&nbsp;<a href="#pipeline">Pipeline</a>&nbsp;&middot;&nbsp;<a href="#controls--shortcuts">Controls</a>&nbsp;&middot;&nbsp;<a href="#telemetry">Telemetry</a>&nbsp;&middot;&nbsp;<a href="#reference">Reference</a>&nbsp;&middot;&nbsp;<a href="#license">License</a>
+</p>
+
+A Home Assistant dashboard card that shows a Gaussian splat of your actual room and puts your devices where they really are. Tap the lamp in the 3D view and the lamp turns on, and that part of the room brightens with it. Sensors float in place with their live readings. One card shows one room. The idea is one card per Home Assistant area.
+
+<p align="center">
+  <img alt="Tapping the stairs light in a scanned playroom turns it off and the stairwell goes dark, then the room turns in 3D" src="https://raw.githubusercontent.com/Booyaka101/roomtwin/main/docs/tap-the-lamp.gif" width="100%">
+</p>
 
 **[Try the live demo](https://booyaka101.github.io/roomtwin/)**, the real card in your browser with a pretend home behind it.
 
-One card shows one room. The idea is one card per Home Assistant area.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/demo-light.svg">
+    <img alt="RoomTwin terminal replay" src=".github/assets/demo-light.svg" width="100%">
+  </picture>
+</p>
 
-## What you need
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg">
+  <img alt="" src=".github/assets/divider-light.svg" width="100%">
+</picture>
+
+## Quick Start
+
+**What you need:**
 
 - Home Assistant 2024.11 or newer.
 - A browser with WebGL2: current Chrome, Edge, Firefox or Safari, including the Home Assistant companion apps.
-- A splat of your room as `.spz` (best) or `.ply`. The next section covers making one.
+- A splat of your room as `.spz` (best) or `.ply`. The steps below cover making one.
 
-## 1. Capture the room
+### 1. Capture the room
 
-### With a phone: Scaniverse (recommended)
+#### With a phone: Scaniverse (recommended)
 
 [Scaniverse](https://scaniverse.com) is free on iOS and Android and does everything on the phone.
 
@@ -26,13 +84,13 @@ One card shows one room. The idea is one card per Home Assistant area.
 
 Scaniverse scans are in real metres, so the sizes in the editor mean what they say.
 
-### With a PC and a GPU: Brush
+#### With a PC and a GPU: Brush
 
 If you'd rather train on your own hardware, `tools/capture/capture.ps1` turns a phone video into a splat with [COLMAP](https://github.com/colmap/colmap) and [Brush](https://github.com/ArthurBrussee/brush). The steps and the shooting tips are in [tools/capture/README.md](tools/capture/README.md). The whole run took 9 minutes for 112 frames on an RTX 4090; expect longer on smaller cards.
 
 COLMAP captures have no real-world scale, so a "metre" in the editor is whatever unit COLMAP picked. That's fine. Size things by eye with the sliders.
 
-### Converting a .ply to .spz
+#### Converting a .ply to .spz
 
 A `.ply` works but is roughly ten times bigger than the same splat as `.spz`, and the card warns about any `.ply` over 150 MB. To convert, from a checkout of this repo:
 
@@ -43,7 +101,7 @@ node tools/capture/ply-to-spz.mjs living.ply
 
 That writes `living.spz` next to the input using Spark's own encoder.
 
-## 2. Put the file on Home Assistant
+### 2. Put the file on Home Assistant
 
 Copy the file to `/config/www/roomtwin/`, for example with the File editor or Samba add-on. Home Assistant serves `/config/www/` at `/local/`, so `/config/www/roomtwin/living.spz` becomes `/local/roomtwin/living.spz`.
 
@@ -51,7 +109,7 @@ If `www` didn't exist before, restart Home Assistant once so it starts serving t
 
 Files under `/local/` are served without a login. Anyone who can reach your Home Assistant and guesses the file name can download the scan of your room. If your instance is reachable from the internet and you'd rather keep the scan private, use a file name nobody will guess.
 
-## 3. Install the card
+### 3. Install the card
 
 With [HACS](https://hacs.xyz):
 
@@ -71,7 +129,7 @@ lovelace:
     # or, installed by hand: /local/roomtwin-card.js?v=0.1.0
 ```
 
-## 4. Add the card and place your devices
+### 4. Add the card and place your devices
 
 Add a card to a dashboard, pick **Manual**, and start with just the file:
 
@@ -93,11 +151,25 @@ Admins see a pencil button in the corner. It opens edit mode, which works on the
 
 Nothing is saved until step 5. The editor says so while you have unsaved changes, and after **Close** the pencil wears a dot until you save or discard them. **Undo** steps back one change at a time (a whole slider drag counts as one, and so does typing in one field), **Redo** steps forward again, and **Discard changes** puts everything back, as one more step you can undo. Closing and reopening the editor keeps the undo history.
 
-From the keyboard, Esc lets go of the selected light or pin (or cancels placing one), Delete removes it, Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes and Ctrl+S saves. These work with a pin or the room focused too, and Delete on a focused pin removes that pin. Inside a text field, Ctrl+Z and Delete do their usual thing.
-
 Save needs a dashboard managed from the UI. A YAML-mode dashboard only changes in its file, so there the editor has **Copy YAML** instead: paste the result over the card's entry in the dashboard's YAML file. If a save fails for another reason, the editor says why, and **Copy YAML** into the card's code editor does the same job. Save is also hidden while the dashboard itself is in edit mode, where the card is only a preview. Home Assistant redraws the dashboard whenever anyone saves it, so changes you haven't saved yet are lost if someone saves the same dashboard from another tab.
 
 The card's visual editor in the dashboard dialog covers the plain options: the splat file, aspect ratio (pick a common one or type your own), detail and ceiling cut height. Changing them there keeps your lights, pins and camera.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg">
+  <img alt="" src=".github/assets/divider-light.svg" width="100%">
+</picture>
+
+## Pipeline
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/pipeline-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/pipeline-light.svg">
+    <img alt="RoomTwin pipeline: Capture, Host, Splat Render, Bind, Live HA" src=".github/assets/pipeline-light.svg" width="100%">
+  </picture>
+</p>
 
 ## Using the card
 
@@ -106,7 +178,6 @@ The card's visual editor in the dashboard dialog covers the plain options: the s
 - Garage doors, gates and doors (covers with those device classes) open more-info on tap instead of moving, so brushing the pin can't open the garage.
 - **Long-press** any pin to open the more-info dialog. Tapping a sensor, an unavailable entity or anything else without a tap action opens more-info too.
 - A pin or light with its own `tap_action`, `hold_action` or `double_tap_action` does that instead, using the same actions as Home Assistant's own cards: `more-info`, `toggle`, `navigate`, `url`, `perform-action`, `assist` or `none`, with `confirmation` if you want a prompt first. That also overrides the garage door rule above, so a `toggle` tap action on a garage door does move it. Once a pin has a double tap action, a single tap on it waits a quarter of a second to rule out a second one.
-- From the keyboard, Tab to a pin, then Enter or Space taps it, and Shift+Enter or the menu key does what a long-press does. Screen readers hear the pin's name and state. Tab to the room itself and the arrow keys move around it, plus and minus zoom, `1`-`9` jump to saved viewpoints, and Home goes back to the saved default view.
 - When `views` are configured, a compact pill bar at the bottom of the card lets you jump between Home and each saved viewpoint with one tap, easing both the camera and any per-view `ceiling_cut`. Orbiting manually clears the active highlight.
 - Sensor pins show the current state with its unit and update live.
 - A pin that is on, open, playing, unlocked, set to heat and so on takes your theme's colour for that state, the way Home Assistant's tiles do, and a coloured light's pin shows the light's colour.
@@ -118,7 +189,57 @@ The card's visual editor in the dashboard dialog covers the plain options: the s
 - On a touch screen, swipe sideways to turn the view and pinch to zoom. An up or down swipe scrolls the dashboard.
 - A card doesn't download its room until it first scrolls into view, and cards that are off-screen or on a hidden tab stop rendering entirely. One that stays away for a few minutes lets the room's graphics memory go and reloads it when you come back. With the browser's data-saver setting on it doesn't download at all until you press **Load room**, since a scan can be tens of megabytes.
 
-## Configuration reference
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg">
+  <img alt="" src=".github/assets/divider-light.svg" width="100%">
+</picture>
+
+## Controls & Shortcuts
+
+| Context | Key | Action |
+| --- | --- | --- |
+| Room focused | <kbd>Arrow keys</kbd> | Move around the room |
+| Room focused | <kbd>+</kbd> / <kbd>-</kbd> | Zoom in or out |
+| Room focused | <kbd>1</kbd> to <kbd>9</kbd> | Jump to saved viewpoints |
+| Room focused | <kbd>Home</kbd> | Return to the saved default view |
+| Pin focused | <kbd>Tab</kbd> | Move focus between pins |
+| Pin focused | <kbd>Enter</kbd> / <kbd>Space</kbd> | Tap the pin |
+| Pin focused | <kbd>Shift</kbd>+<kbd>Enter</kbd> / <kbd>Menu</kbd> | Long-press (more-info dialog) |
+| Edit mode | <kbd>Esc</kbd> | Deselect light or pin, or cancel placement |
+| Edit mode | <kbd>Delete</kbd> | Remove selected or focused light or pin |
+| Edit mode | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
+| Edit mode | <kbd>Ctrl</kbd>+<kbd>Y</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
+| Edit mode | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save dashboard config |
+
+Screen readers hear each pin's name and state. Inside a text field, <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Delete</kbd> keep their usual behavior.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg">
+  <img alt="" src=".github/assets/divider-light.svg" width="100%">
+</picture>
+
+## Telemetry
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/metrics-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/metrics-light.svg">
+    <img alt="RoomTwin measured telemetry" src=".github/assets/metrics-light.svg" width="100%">
+  </picture>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg">
+  <img alt="" src=".github/assets/divider-light.svg" width="100%">
+</picture>
+
+## Reference
+
+<details>
+<summary><strong>Configuration reference</strong></summary>
 
 ```yaml
 type: custom:roomtwin-card
@@ -197,7 +318,10 @@ The card rejects options it doesn't know, so a typo like `raduis` is an error in
 
 Anchors and the camera are stored in the capture's own coordinates, so re-running the floor tool never moves your pins.
 
-### Styling
+</details>
+
+<details>
+<summary><strong>Styling</strong></summary>
 
 A theme can set these, or card-mod on a single card:
 
@@ -218,7 +342,10 @@ my_theme:
 
 With the system's reduce motion setting on, the card skips the camera moves and the pin animations.
 
-### How lights change the room
+</details>
+
+<details>
+<summary><strong>How lights change the room</strong></summary>
 
 Each light multiplies the colour of the splats inside its soft shape, a sphere by default or a capsule from `anchor` to `end` for stairs and hallways:
 
@@ -231,7 +358,10 @@ When `ambient` is configured, an extra whole-room multiply edit scales the splat
 
 Spark has room for 16 edits at first and doubles that on demand, which costs one short shader rebuild when you go past 16. Each light is one edit and the ceiling cut is another. 24 lights on one card were tested and render fine. Each light adds a little per-frame work, so keep an eye on tablets if you go well beyond that.
 
-## Troubleshooting
+</details>
+
+<details>
+<summary><strong>Troubleshooting</strong></summary>
 
 The card explains every failure it knows about:
 
@@ -246,7 +376,10 @@ The card explains every failure it knows about:
 - **The room is tilted or upside down.** Use **Set floor (tap 3 points)** in edit mode.
 - **Taps land in the wrong place.** Tap on solid, textured surfaces. Blurry or see-through areas of a capture have too little in them to hit.
 
-## Known limits
+</details>
+
+<details>
+<summary><strong>Known limits</strong></summary>
 
 - A light region is a sphere, or a capsule when it has an `end`, so it also brightens whatever else is inside it, like the wall behind the lamp. There is no relighting.
 - Occlusion (`occlude_pins`) is judged against a coarse copy of the room once the camera settles, so a thin curtain can shade a pin it shouldn't and the change lands a moment after the view stops moving. Hover the pin to see through.
@@ -256,7 +389,10 @@ The card explains every failure it knows about:
 - While the dashboard's card editor is open, its preview holds a second copy of the room in memory, freed a few seconds after the dialog closes.
 - A newly added card starts out pointing at `/local/roomtwin/room.spz`, which won't exist yet, so the editor's preview shows the message explaining where to put the file.
 
-## Development
+</details>
+
+<details>
+<summary><strong>Development &amp; releasing</strong></summary>
 
 ```sh
 npm ci
@@ -270,6 +406,8 @@ The card uses Lit, three.js and [Spark](https://sparkjs.dev) 2.2.0, bundled by R
 `npm run demo -- --serve` builds the live demo, the card on a real room with a simulated home around it, and serves it at http://localhost:4173. It uses the scan and the card's YAML in `demo/`; [demo/README.md](demo/README.md) covers swapping in your own room and publishing it on GitHub Pages.
 
 To release, run `npm version <version> --no-git-tag-version` (it updates `package.json` and `package-lock.json`), set the same version in `src/version.ts` (a test keeps them equal), add a `## <version>` section to `CHANGELOG.md`, commit, and push a tag `v<version>`. The release workflow checks the tag matches `package.json`, typechecks, tests and builds the card, creates the GitHub release with those notes and `roomtwin-card.js` attached, then runs the HACS check. HACS installs from the release asset. The HACS check fails unless the README shows at least one image (a screenshot or GIF of the card, not just badges), so keep the GIF at the top.
+
+</details>
 
 ## License
 

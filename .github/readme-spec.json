@@ -1,0 +1,51 @@
+{
+  "title": "RoomTwin",
+  "repo_slug": "roomtwin",
+  "category": "HOME ASSISTANT / 3D",
+  "meta_right": "v0.4.0 · TS · MIT",
+  "tagline": "Home Assistant card that shows a 3D Gaussian splat of your room with live lights and sensors pinned in place.",
+  "schematic": "web",
+  "status": "ok",
+  "metrics": [
+    ["RELEASE", "v0.4.0"],
+    ["MIN HA", "2024.11+"],
+    ["FORMATS", "6 splat types"],
+    ["TESTS", "230 passing"]
+  ],
+  "buttons": [
+    {"label": "LIVE DEMO", "primary": true},
+    {"label": "QUICK START"},
+    {"label": "RELEASE v0.4.0"}
+  ],
+  "pipeline": [
+    {"title": "CAPTURE", "lines": ["Scaniverse or Brush", "Export .spz or .ply"]},
+    {"title": "HOST", "lines": ["/config/www/roomtwin", "Served at /local/"]},
+    {"title": "SPLAT RENDER", "lines": ["Spark 2.2.0 + WebGL2", "LoD & ceiling cut"], "accent": true},
+    {"title": "BIND", "lines": ["Floor from 3 taps", "Lights, capsules, pins"]},
+    {"title": "LIVE HA", "lines": ["Brightness & colour", "Tap, hold, views"]}
+  ],
+  "telemetry_chart": {
+    "subtitle": "V0.4.0 / REPO & TEST VERIFIED",
+    "rows": [
+      {"label": "Unit test suite", "pct": 1.0, "value": "230 / 230 passing", "tone": "forest"},
+      {"label": "Splat formats", "pct": 0.6, "value": "6 supported formats", "tone": "accent"},
+      {"label": "Saved camera views", "pct": 0.5, "value": "Up to 12 presets", "tone": "neutral"},
+      {"label": "Tested light edits", "pct": 0.75, "value": "24 lights / card", "tone": "accent"}
+    ]
+  },
+  "demo": {
+    "title": "roomtwin · bash",
+    "lines": [
+      {"kind": "cmd", "text": "npm ci && node tools/capture/ply-to-spz.mjs living.ply"},
+      {"kind": "ok", "text": "Wrote living.spz next to living.ply via Spark encoder"},
+      {"kind": "cmd", "text": "npm test"},
+      {"kind": "ok", "text": "Test Files  9 passed (9)"},
+      {"kind": "ok", "text": "     Tests  230 passed (230)"},
+      {"kind": "cmd", "text": "npm run typecheck && npm run build"},
+      {"kind": "accent", "text": "dist/roomtwin-card.js ready for /config/www/ or HACS release"}
+    ]
+  },
+  "telemetry": {
+    "github_release": true
+  }
+}

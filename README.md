@@ -238,8 +238,10 @@ Screen readers hear each pin's name and state. Inside a text field, <kbd>Ctrl</k
 
 ## Reference
 
+## Configuration reference
+
 <details>
-<summary><strong>Configuration reference</strong></summary>
+<summary><strong>Full YAML example and option table</strong></summary>
 
 ```yaml
 type: custom:roomtwin-card

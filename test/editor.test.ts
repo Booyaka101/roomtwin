@@ -292,3 +292,17 @@ describe("roomRanges", () => {
   });
 });
 
+test("toCardConfig emits sort_precision only for 16-bit tablet mode and preserves light occlude flag", () => {
+  const base = parseConfig({
+    splat: "/local/room.spz",
+    sort_precision: 32,
+    lights: [{ entity: "light.lamp", anchor: [1, 2, 3], occlude: true }],
+  });
+  const card32 = toCardConfig(base);
+  expect(card32.sort_precision).toBeUndefined();
+  expect((card32.lights as { occlude?: boolean }[])[0].occlude).toBe(true);
+
+  const card16 = toCardConfig({ ...base, sort_precision: 16 });
+  expect(card16.sort_precision).toBe(16);
+});
+

@@ -15,14 +15,50 @@ const GLIDE_MS = 700;
 const KEY_ZOOM = 0.85;
 
 /** How a splat asset is streamed into Spark over WebGL2. */
-export type StreamMode = "paged-rad" | "stream-sog" | "buffered";
+export type StreamMode = "paged-rad" | "stream-spz" | "stream-sog" | "buffered";
 
-/** Picks the progressive WebGL2 transport for `url`: chunked paging for .rad, streaming for .sog, buffered otherwise. */
+/** Picks the progressive WebGL2 transport for `url`: chunked paging for .rad, streaming for .spz/.sog, buffered otherwise. */
 export function streamModeFor(url: string, lod: boolean): StreamMode {
   const ext = splatExtension(url);
   if (ext === "rad" && lod) return "paged-rad";
+  if (ext === "spz") return "stream-spz";
   if (ext === "sog") return "stream-sog";
   return "buffered";
+}
+
+export interface SpzHeaderInfo {
+  container: "gzip" | "ngsp";
+  version?: number;
+}
+
+const SPZ_MIN_BYTES = 12;
+const NGSP_MAGIC = 0x5053474e; // "NGSP" little-endian (Niantic SPZ v4+ plaintext header)
+
+/**
+ * Validates the leading bytes of an `.spz` capture before handing it to Spark's WASM decoder.
+ * Distinguishes GZip-wrapped v2/v3 captures, plaintext NGSP v4+ captures, HTML error pages, and truncated files.
+ */
+export function inspectSpzHeader(bytes: Uint8Array, url: string): SpzHeaderInfo {
+  if (bytes.length < SPZ_MIN_BYTES) {
+    throw new SplatLoadError(`Could not read ${url}: file is too short (${bytes.length} bytes) to be a valid .spz capture.`);
+  }
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 64))).trimStart().toLowerCase();
+  if (head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<head") || head.startsWith("<?xml")) {
+    throw new SplatLoadError(
+      `Could not read ${url}: the server returned HTML instead of an .spz capture. Check the file path under /config/www/ and Home Assistant authentication.`,
+    );
+  }
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    return { container: "gzip" };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) === NGSP_MAGIC) {
+    const version = view.getUint32(4, true);
+    return { container: "ngsp", version };
+  }
+  throw new SplatLoadError(
+    `Could not read ${url}: unrecognized .spz header (expected GZip SPZ v2/v3 or NGSP SPZ v4 capture).`,
+  );
 }
 
 export class SplatLoadError extends Error {}
@@ -390,19 +426,99 @@ async function download(url: string, signal: AbortSignal, onProgress: (fraction:
 }
 
 /**
+ * Streams a fetch response body into a Spark `SplatMesh` with progress callbacks and optional
+ * leading-byte inspection (used for `.spz` streaming v4 decoding and `.sog` v2/v3 captures).
+ */
+async function streamResponseToSplatMesh(
+  response: Response,
+  {
+    fileName,
+    lod,
+    onProgress,
+    inspectPrefix,
+  }: {
+    fileName: string;
+    lod: boolean;
+    onProgress: (fraction: number) => void;
+    inspectPrefix?: (prefix: Uint8Array) => SpzHeaderInfo;
+  },
+): Promise<{ mesh: SplatMesh; getSpzInfo: () => SpzHeaderInfo | undefined; getHeaderError: () => SplatLoadError | undefined }> {
+  const total = Number(response.headers.get("content-length")) || 0;
+  let spzInfo: SpzHeaderInfo | undefined;
+  let headerError: SplatLoadError | undefined;
+  if (response.body && typeof TransformStream === "function") {
+    let received = 0;
+    let inspected = !inspectPrefix;
+    let prefix = new Uint8Array(0);
+    const runInspect = (bytes: Uint8Array, controller: TransformStreamDefaultController<Uint8Array>): boolean => {
+      if (inspected || !inspectPrefix) return true;
+      try {
+        spzInfo = inspectPrefix(bytes);
+        inspected = true;
+        return true;
+      } catch (err) {
+        headerError = err instanceof SplatLoadError ? err : new SplatLoadError(String((err as Error)?.message ?? err));
+        controller.error(headerError);
+        return false;
+      }
+    };
+    const progressStream = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          if (!inspected && inspectPrefix) {
+            const merged = new Uint8Array(prefix.length + chunk.length);
+            merged.set(prefix, 0);
+            merged.set(chunk, prefix.length);
+            prefix = merged;
+            if (prefix.length >= 64 && !runInspect(prefix, controller)) return;
+          }
+          received += chunk.length;
+          if (total > 0) onProgress(Math.min(1, received / total));
+          controller.enqueue(chunk);
+        },
+        flush(controller) {
+          runInspect(prefix, controller);
+        },
+      }),
+    );
+    const mesh = new SplatMesh({
+      stream: progressStream,
+      streamLength: total || undefined,
+      fileName,
+      minRaycastOpacity: MIN_RAYCAST_OPACITY,
+      lod: lod ? true : undefined,
+    });
+    return { mesh, getSpzInfo: () => spzInfo, getHeaderError: () => headerError };
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (inspectPrefix) spzInfo = inspectPrefix(bytes);
+  onProgress(1);
+  const mesh = new SplatMesh({
+    fileBytes: bytes,
+    fileName,
+    minRaycastOpacity: MIN_RAYCAST_OPACITY,
+    lod: lod ? true : undefined,
+  });
+  return { mesh, getSpzInfo: () => spzInfo, getHeaderError: () => headerError };
+}
+
+/**
  * Loads a SplatMesh using the best WebGL2-compatible transport:
  * - `.rad` (with LoD enabled): native Spark chunked progressive paging (`url` + `paged: true`).
- * - `.sog`: progressive `ReadableStream` ingestion when supported by the runtime, falling back to bytes.
- * - All other formats (`.spz`, `.ply`, `.splat`, `.ksplat`): buffered download with progress.
+ * - `.spz`: streaming ingestion (Spark 2.5 decodes SPZ v4 progressively as bytes arrive) with header validation.
+ * - `.sog`: progressive `ReadableStream` ingestion (supports SOG v2 and v3).
+ * - All other formats (`.ply`, `.splat`, `.ksplat`): buffered download with progress.
  */
 async function createSplatMesh(
   url: string,
   { lod, signal, onProgress }: { lod: boolean; signal: AbortSignal; onProgress: (fraction: number) => void },
-): Promise<{ mesh: SplatMesh; mode: StreamMode; warning?: string }> {
+): Promise<{ mesh: SplatMesh; mode: StreamMode; warning?: string; spzInfo?: SpzHeaderInfo }> {
   const mode = streamModeFor(url, lod);
   const fileName = url.split(/[?#]/)[0].split("/").pop() || url;
   let mesh: SplatMesh;
   let warning: string | undefined;
+  let getSpzInfo: () => SpzHeaderInfo | undefined = () => undefined;
+  let getHeaderError: () => SplatLoadError | undefined = () => undefined;
 
   if (mode === "paged-rad") {
     mesh = new SplatMesh({
@@ -411,37 +527,17 @@ async function createSplatMesh(
       paged: true,
       minRaycastOpacity: MIN_RAYCAST_OPACITY,
     });
-  } else if (mode === "stream-sog") {
+  } else if (mode === "stream-spz" || mode === "stream-sog") {
     const response = await openFetch(url, signal);
-    const total = Number(response.headers.get("content-length")) || 0;
-    if (response.body && typeof TransformStream === "function") {
-      let received = 0;
-      const progressStream = response.body.pipeThrough(
-        new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk, controller) {
-            received += chunk.length;
-            if (total > 0) onProgress(Math.min(1, received / total));
-            controller.enqueue(chunk);
-          },
-        }),
-      );
-      mesh = new SplatMesh({
-        stream: progressStream,
-        streamLength: total || undefined,
-        fileName,
-        minRaycastOpacity: MIN_RAYCAST_OPACITY,
-        lod: lod ? true : undefined,
-      });
-    } else {
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      onProgress(1);
-      mesh = new SplatMesh({
-        fileBytes: bytes,
-        fileName,
-        minRaycastOpacity: MIN_RAYCAST_OPACITY,
-        lod: lod ? true : undefined,
-      });
-    }
+    const streamed = await streamResponseToSplatMesh(response, {
+      fileName,
+      lod,
+      onProgress,
+      inspectPrefix: mode === "stream-spz" ? (prefix) => inspectSpzHeader(prefix, url) : undefined,
+    });
+    mesh = streamed.mesh;
+    getSpzInfo = streamed.getSpzInfo;
+    getHeaderError = streamed.getHeaderError;
   } else {
     const bytes = await download(url, signal, onProgress);
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -458,14 +554,19 @@ async function createSplatMesh(
     await mesh.initialized;
   } catch (err) {
     mesh.dispose();
-    throw new SplatLoadError(`Could not read ${url} as a splat file: ${(err as Error).message ?? err}`);
+    const headerErr = getHeaderError();
+    if (headerErr) throw headerErr;
+    if (err instanceof SplatLoadError) throw err;
+    const spzInfo = getSpzInfo();
+    const versionHint = spzInfo?.version !== undefined && spzInfo.version > 4 ? ` (detected SPZ v${spzInfo.version})` : "";
+    throw new SplatLoadError(`Could not read ${url} as a splat file${versionHint}: ${(err as Error).message ?? err}`);
   }
   if (signal.aborted) {
     mesh.dispose();
     throw new DOMException("Aborted", "AbortError");
   }
   onProgress(1);
-  return { mesh, mode, warning };
+  return { mesh, mode, warning, spzInfo: getSpzInfo() };
 }
 
 /**
@@ -599,6 +700,7 @@ export class RoomScene {
         },
         onDetach: (_portal, mesh) => {
           this.root.remove(mesh);
+          this.spark.trimAccumulators();
           this.requestRender();
         },
         onChange: () => this.requestRender(),
@@ -878,15 +980,36 @@ export class RoomScene {
     });
   }
 
+  /** Immediately prioritizes loading a portal by id and returns its configuration. */
+  enterPortal(id: string): RoomPortal | undefined {
+    const portal = this.portalStreamer?.enterPortal(id);
+    if (portal) this.requestRender();
+    return portal;
+  }
+
+  /** Sets Spark's CPU depth sorting precision (16 for low-power tablets, 32 default). */
+  setSortPrecision(precision: 16 | 32): void {
+    if (this.spark.sortPrecision === precision) return;
+    this.spark.sortPrecision = precision;
+    this.requestRender();
+  }
+
+  /** Current Spark active splat count for telemetry overlays. */
+  get activeSplats(): number {
+    return this.spark.activeSplats ?? 0;
+  }
+
   /** Runs `fn` while Spark's LoD splats are decoded for raycasts, which without the swap let rays pass through walls. */
   private withRaycastEncoding<T>(fn: () => T): T {
-    const mesh = this.mesh!;
-    const encoding = mesh.packedSplats?.splatEncoding;
-    if (mesh.packedSplats?.lodSplats) mesh.packedSplats.splatEncoding = mesh.packedSplats.lodSplats.splatEncoding;
+    const packed = this.mesh?.packedSplats;
+    const lodEncoding = packed?.lodSplats?.splatEncoding;
+    if (!packed || !lodEncoding) return fn();
+    const encoding = packed.splatEncoding;
+    packed.splatEncoding = lodEncoding;
     try {
       return fn();
     } finally {
-      if (mesh.packedSplats) mesh.packedSplats.splatEncoding = encoding;
+      packed.splatEncoding = encoding;
     }
   }
 

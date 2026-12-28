@@ -29,6 +29,7 @@ const OCCLUSION_EVERY_MS = 250;
 const MDI_PENCIL =
   "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z";
 const MDI_HOME = "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z";
+const MDI_DOOR = "M8,3C6.89,3 6,3.89 6,5V21H18V5C18,3.89 17.11,3 16,3H8M8,5H16V19H8V5M13,11V13H15V11H13Z";
 const MDI_CUBE_SCAN =
   "M17,22V20H20V17H22V20.5C22,20.89 21.84,21.24 21.54,21.54C21.24,21.84 20.89,22 20.5,22H17M7,22H3.5C3.11,22 2.76,21.84 2.46,21.54C2.16,21.24 2,20.89 2,20.5V17H4V20H7V22M17,2H20.5C20.89,2 21.24,2.16 21.54,2.46C21.84,2.76 22,3.11 22,3.5V7H20V4H17V2M7,2V4H4V7H2V3.5C2,3.11 2.16,2.76 2.46,2.46C2.76,2.16 3.11,2 3.5,2H7M13,17.25L17,14.95V10.36L13,12.66V17.25M12,10.92L16,8.63L12,6.28L8,8.63L12,10.92M7,14.95L11,17.25V12.66L7,10.36V14.95M18.23,7.59C18.73,7.91 19,8.34 19,8.91V15.23C19,15.8 18.73,16.23 18.23,16.55L12.75,19.73C12.25,20.05 11.75,20.05 11.25,19.73L5.77,16.55C5.27,16.23 5,15.8 5,15.23V8.91C5,8.34 5.27,7.91 5.77,7.59L11.25,4.41C11.5,4.28 11.75,4.22 12,4.22C12.25,4.22 12.5,4.28 12.75,4.41L18.23,7.59Z";
 const MDI_HELP = "M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z";
@@ -90,6 +91,7 @@ export class RoomTwinCard extends LitElement {
   private lights?: LightRig;
   private abort?: AbortController;
   private loadedKey = "";
+  private loadMode = "";
   private onScreen = false;
   private disposeTimer?: ReturnType<typeof setTimeout>;
   private intersection?: IntersectionObserver;
@@ -130,12 +132,14 @@ export class RoomTwinCard extends LitElement {
       splat: "Splat file",
       aspect_ratio: "Aspect ratio",
       lod_scale: "Detail",
+      sort_precision: "Sort precision",
       ceiling_cut: "Ceiling cut height",
     };
     const helpers: Record<string, string> = {
       splat: "Like /local/roomtwin/living.spz, for a file in /config/www/roomtwin/",
       aspect_ratio: "Pick one or type your own, like 5:4",
       lod_scale: "Lower is faster on weak tablets, higher is sharper. 1 by default",
+      sort_precision: "32-bit default, or 16-bit float sort for low-power wall tablets",
       ceiling_cut: "Hides everything above this height, to look in from above. Easier to set with the pencil button on the card",
     };
     return {
@@ -152,7 +156,17 @@ export class RoomTwinCard extends LitElement {
             { name: "lod_scale", selector: { number: { min: 0.1, max: 8, step: 0.1, mode: "box" } } },
           ],
         },
-        { name: "ceiling_cut", selector: { number: { min: 0, step: 0.01, mode: "box" } } },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            { name: "ceiling_cut", selector: { number: { min: 0, step: 0.01, mode: "box" } } },
+            {
+              name: "sort_precision",
+              selector: { select: { mode: "dropdown", options: [{ value: 32, label: "32-bit (default)" }, { value: 16, label: "16-bit (tablet)" }] } },
+            },
+          ],
+        },
       ],
       computeLabel: (item: { name: string }) => labels[item.name],
       computeHelper: (item: { name: string }) => helpers[item.name],
@@ -208,7 +222,18 @@ export class RoomTwinCard extends LitElement {
   }
 
   getGridOptions() {
-    return { columns: "full", min_columns: 6 };
+    const rows = Math.max(3, Math.min(12, Math.round(12 / aspectRatio(this._config?.aspect_ratio))));
+    return { columns: "full", min_columns: 6, rows, min_rows: 3 };
+  }
+
+  /** Live telemetry snapshot for host shells and demo metric ledgers. */
+  get telemetry() {
+    return {
+      renders: this.scene?.renders ?? 0,
+      mode: this.loadMode,
+      activeSplats: this.scene?.activeSplats ?? 0,
+      status: this._status.kind,
+    };
   }
 
   /** The config on screen: the edit draft while editing, otherwise the saved one. */
@@ -376,7 +401,10 @@ export class RoomTwinCard extends LitElement {
     this._status = { kind: "loading", progress: 0 };
     try {
       const scene = (this.scene = new RoomScene(host));
-      scene.onRender = () => this.positionPins();
+      scene.onRender = () => {
+        this.positionPins();
+        this.fire("roomtwin-render", this.telemetry);
+      };
       scene.onContextLost = () => this.onContextLost(config);
       scene.onUserMove = () => {
         if (this._activeView !== null) this._activeView = null;
@@ -388,6 +416,7 @@ export class RoomTwinCard extends LitElement {
         signal: abort.signal,
         onProgress: (progress) => (this._status = { kind: "loading", progress }),
       });
+      this.loadMode = result.mode ?? "";
       this._warning = result.warning ?? "";
       this.lights = new LightRig(scene.mesh!);
       this._activeView = "default";
@@ -436,6 +465,7 @@ export class RoomTwinCard extends LitElement {
     scene.setOrientation(config.up, config.floor);
     scene.setCeilingCut(ceilingCut);
     scene.setLodScale(config.lod_scale);
+    scene.setSortPrecision(config.sort_precision ?? 32);
     scene.setPortals(config.portals);
     this.lights.setAmbient(config.ambient);
     this.lights.setBindings(config.lights);
@@ -669,6 +699,15 @@ export class RoomTwinCard extends LitElement {
     this.selectView("default");
   }
 
+  private enterPortal(id: string): void {
+    const portal = this.scene?.enterPortal(id);
+    if (!portal || !this.scene) return;
+    this._activeView = null;
+    if (portal.camera) {
+      this.scene.setView(portal.camera, "glide");
+    }
+  }
+
   private onStageKey(e: KeyboardEvent): void {
     if (this._editing) this.editor?.handleKey(e);
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -774,8 +813,10 @@ export class RoomTwinCard extends LitElement {
   }
 
   private renderViews(config: RoomTwinConfig) {
-    if (!config.views?.length) return nothing;
-    return html`<div class="views" role="toolbar" aria-label="Camera views" @pointerdown=${(e: Event) => e.stopPropagation()}>
+    const hasViews = !!config.views?.length;
+    const hasPortals = !!config.portals?.length;
+    if (!hasViews && !hasPortals) return nothing;
+    return html`<div class="views" part="views" role="toolbar" aria-label="Camera views and portals" @pointerdown=${(e: Event) => e.stopPropagation()}>
       <button
         class=${this._activeView === "default" ? "view active" : "view"}
         aria-pressed=${String(this._activeView === "default")}
@@ -785,7 +826,7 @@ export class RoomTwinCard extends LitElement {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_HOME}></path></svg>
         <span>Home</span>
       </button>
-      ${config.views.map(
+      ${(config.views ?? []).map(
         (view, i) => html`<button
           class=${this._activeView === i ? "view active" : "view"}
           aria-pressed=${String(this._activeView === i)}
@@ -796,6 +837,18 @@ export class RoomTwinCard extends LitElement {
           <span>${view.name}</span>
         </button>`,
       )}
+      ${hasPortals
+        ? html`<span class="views-sep" aria-hidden="true"></span>${config.portals!.map(
+            (portal) => html`<button
+              class="view portal"
+              title=${`Step into ${portal.name}`}
+              @click=${() => this.enterPortal(portal.id)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_DOOR}></path></svg>
+              <span>${portal.name}</span>
+            </button>`,
+          )}`
+        : nothing}
     </div>`;
   }
 
@@ -861,10 +914,11 @@ export class RoomTwinCard extends LitElement {
     const hass = this._hass;
     if (!config) return nothing;
     const ready = this._status.kind === "ready";
-    const hasViews = ready && !!config.views?.length;
+    const hasViews = ready && (!!config.views?.length || !!config.portals?.length);
     return html`<ha-card>
       <div
         class="stage ${ready ? "ready" : ""} ${this._editing ? "editing" : ""} ${hasViews ? "has-views" : ""}"
+        part="stage"
         style="aspect-ratio: ${aspectRatio(config.aspect_ratio)}"
         @wheel=${this.onStageWheel}
       >
@@ -893,7 +947,7 @@ export class RoomTwinCard extends LitElement {
         ${this.renderStatus()}
         <div class="hint" role="status">${this._hint}</div>
         ${ready
-          ? html`<div class="tools">
+          ? html`<div class="tools" part="tools">
               <button title="Reset view" aria-label="Reset view" @click=${this.resetView}>
                 <svg viewBox="0 0 24 24"><path d=${MDI_HOME}></path></svg>
               </button>
@@ -936,34 +990,35 @@ export class RoomTwinCard extends LitElement {
   }
 
   static styles = css`
+    :host {
+      display: block;
+      --_accent: var(--primary-color, var(--accent, #c24d2c));
+      --_on-accent: var(--text-primary-color, var(--on-accent, #ffffff));
+      --_hud-bg: var(--roomtwin-pin-background, rgba(17, 17, 16, 0.88));
+      --_hud-fg: var(--roomtwin-pin-text-color, #efede8);
+      --_hud-border: rgba(239, 237, 232, 0.16);
+      --_hud-border-strong: rgba(239, 237, 232, 0.28);
+      --_err: var(--error-color, var(--crimson, #ea635b));
+      --_warn: var(--warning-color, var(--ochre, #e0a93b));
+      --_font-mono: var(--code-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+    }
     ha-card {
       overflow: hidden;
     }
     .stage {
-      --glass: rgba(18, 20, 26, 0.55);
       position: relative;
       width: 100%;
       container-type: inline-size;
-      background: var(--roomtwin-stage-background, radial-gradient(120% 100% at 50% 30%, #262a31, #111 70%));
+      background: var(--roomtwin-stage-background, #111110);
     }
     .canvas {
       position: absolute;
       inset: 0;
       opacity: 0;
-      transition: opacity 0.8s ease;
+      transition: opacity 0.6s ease;
     }
     .ready .canvas {
       opacity: 1;
-    }
-    /* Keeps the buttons and pins readable over a bright wall. */
-    .canvas::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background:
-        linear-gradient(to bottom, rgba(0, 0, 0, 0.3), transparent 72px),
-        radial-gradient(130% 100% at 50% 50%, transparent 60%, rgba(0, 0, 0, 0.3));
     }
     /* OrbitControls sets touch-action none inline. Outside edit mode a vertical swipe scrolls the dashboard. */
     .canvas canvas {
@@ -976,26 +1031,19 @@ export class RoomTwinCard extends LitElement {
     .hint,
     .badge,
     .tools button {
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: var(--glass);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-      color: #fff;
-    }
-    /* Not on pins: a stress room with two dozen of them lost about a tenth of its frame rate to the blur. */
-    .hint,
-    .badge,
-    .tools button {
-      -webkit-backdrop-filter: blur(10px) saturate(1.4);
-      backdrop-filter: blur(10px) saturate(1.4);
+      border: 1px solid var(--_hud-border);
+      background: var(--_hud-bg);
+      color: var(--_hud-fg);
     }
     .hint {
       position: absolute;
       left: 50%;
       bottom: 14px;
       transform: translateX(-50%);
-      padding: 7px 14px;
-      border-radius: 18px;
-      font-size: 13px;
+      padding: 6px 12px;
+      border-radius: 4px;
+      font-family: var(--_font-mono);
+      font-size: 11.5px;
       white-space: nowrap;
       pointer-events: none;
       transition: opacity 0.2s;
@@ -1004,70 +1052,77 @@ export class RoomTwinCard extends LitElement {
       opacity: 0;
     }
     .has-views .hint {
-      bottom: 58px;
+      bottom: 54px;
     }
     .views {
       position: absolute;
       left: 50%;
-      bottom: 12px;
+      bottom: 10px;
       transform: translateX(-50%);
       display: flex;
       align-items: center;
-      gap: 6px;
-      max-width: calc(100% - 24px);
-      padding: 4px;
-      border-radius: 22px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: var(--roomtwin-pin-background, rgba(18, 20, 26, 0.75));
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-      -webkit-backdrop-filter: blur(10px) saturate(1.4);
-      backdrop-filter: blur(10px) saturate(1.4);
+      gap: 2px;
+      max-width: calc(100% - 20px);
+      padding: 3px;
+      border-radius: 6px;
+      border: 1px solid var(--_hud-border);
+      background: var(--_hud-bg);
       overflow-x: auto;
       scrollbar-width: none;
-      animation: fade-in 0.4s ease 0.3s backwards;
+      animation: fade-in 0.3s ease 0.2s backwards;
     }
     .views::-webkit-scrollbar {
       display: none;
+    }
+    .views-sep {
+      flex: none;
+      width: 1px;
+      height: 18px;
+      margin: 0 3px;
+      background: var(--_hud-border);
     }
     .view {
       flex: none;
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      height: 30px;
-      padding: 0 11px;
-      border-radius: 15px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 4px;
       border: 1px solid transparent;
       background: transparent;
-      color: var(--roomtwin-pin-text-color, #fff);
+      color: var(--_hud-fg);
       font: inherit;
       font-size: 12px;
-      font-weight: 500;
+      font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
-      --mdc-icon-size: 16px;
+      --mdc-icon-size: 15px;
       transition:
-        background-color 0.2s,
-        border-color 0.2s,
-        transform 0.15s;
+        background-color 0.14s ease,
+        border-color 0.14s ease,
+        color 0.14s ease;
     }
     .view:hover {
-      background: rgba(255, 255, 255, 0.12);
-    }
-    .view:active {
-      transform: scale(0.95);
+      background: rgba(239, 237, 232, 0.1);
+      border-color: var(--_hud-border);
     }
     .view:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
+      outline: 2px solid var(--_accent);
+      outline-offset: 1px;
     }
     .view.active {
-      background: color-mix(in srgb, var(--primary-color, #03a9f4) 28%, rgba(255, 255, 255, 0.08));
-      border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 75%, transparent);
+      background: var(--_accent);
+      border-color: var(--_accent);
+      color: var(--_on-accent);
+    }
+    .view.portal {
+      color: var(--_hud-fg);
+      border-color: var(--_hud-border);
     }
     .view svg {
-      width: 16px;
-      height: 16px;
+      width: 15px;
+      height: 15px;
       fill: currentColor;
       flex: none;
     }
@@ -1081,7 +1136,7 @@ export class RoomTwinCard extends LitElement {
       direction: ltr;
     }
     .pin {
-      --size: var(--roomtwin-pin-size, 36px);
+      --size: var(--roomtwin-pin-size, 34px);
       position: absolute;
       left: 0;
       top: 0;
@@ -1110,19 +1165,18 @@ export class RoomTwinCard extends LitElement {
       min-width: var(--size);
       height: var(--size);
       padding: 3px;
-      border-radius: calc(var(--size) / 2);
-      background: var(--roomtwin-pin-background, rgba(18, 20, 26, 0.75));
-      color: var(--roomtwin-pin-text-color, #fff);
-      font-size: 13px;
+      border-radius: 6px;
+      background: var(--_hud-bg);
+      color: var(--_hud-fg);
+      font-size: 12.5px;
       font-weight: 500;
       white-space: nowrap;
       transition:
-        transform 0.15s ease,
-        opacity 0.25s ease,
-        border-color 0.3s,
-        box-shadow 0.3s;
-      animation: pin-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
-      animation-delay: calc(min(var(--n), 12) * 40ms + 150ms);
+        transform 0.14s ease,
+        opacity 0.2s ease,
+        border-color 0.2s ease;
+      animation: pin-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards;
+      animation-delay: calc(min(var(--n), 12) * 35ms + 120ms);
     }
     .editing .face {
       animation-delay: 0s;
@@ -1134,24 +1188,26 @@ export class RoomTwinCard extends LitElement {
       justify-content: center;
       width: calc(var(--size) - 8px);
       height: calc(var(--size) - 8px);
-      border-radius: 50%;
+      border-radius: 4px;
       transition:
-        background-color 0.3s,
-        color 0.3s,
-        box-shadow 0.3s;
+        background-color 0.2s ease,
+        color 0.2s ease;
     }
     .editing .pin {
       touch-action: none;
     }
     .label {
-      padding: 0 9px 0 3px;
+      padding: 0 8px 0 4px;
+      font-family: var(--_font-mono);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
       unicode-bidi: plaintext;
     }
     .pin.flipped .face {
       flex-direction: row-reverse;
     }
     .pin.flipped .label {
-      padding: 0 3px 0 9px;
+      padding: 0 4px 0 8px;
     }
     .pin.tucked:not(:hover, :focus-visible, .selected) .label {
       position: absolute;
@@ -1163,33 +1219,30 @@ export class RoomTwinCard extends LitElement {
     }
     @media (hover: hover) {
       .pin:hover .face {
-        transform: scale(1.08);
+        border-color: var(--_hud-border-strong);
+        transform: translateY(-1px);
       }
     }
     .pin:active .face {
-      transform: scale(0.94);
+      transform: scale(0.96);
     }
     .pin:focus-visible .face {
-      outline: 2px solid var(--primary-color, #03a9f4);
+      outline: 2px solid var(--_accent);
       outline-offset: 2px;
     }
     .pin.active .face {
-      border-color: color-mix(in srgb, var(--roomtwin-active) 60%, transparent);
-      box-shadow:
-        0 4px 14px rgba(0, 0, 0, 0.35),
-        0 0 18px color-mix(in srgb, var(--roomtwin-active) 45%, transparent);
+      border-color: color-mix(in srgb, var(--roomtwin-active) 70%, transparent);
     }
     .pin.active .bubble {
       background: var(--roomtwin-active);
-      color: rgba(0, 0, 0, 0.87);
-      box-shadow: 0 0 10px color-mix(in srgb, var(--roomtwin-active) 70%, transparent);
+      color: #111110;
     }
     .pin.alert .face {
-      border-color: var(--error-color, #db4437);
+      border-color: var(--_err);
     }
     .pin.alert .bubble {
       /* Darkened so the white icon passes WCAG AA on HA's default red. */
-      background: color-mix(in srgb, var(--error-color, #db4437) 85%, black);
+      background: color-mix(in srgb, var(--_err) 85%, black);
       color: #fff;
     }
     .pin.alert .face::after {
@@ -1197,27 +1250,22 @@ export class RoomTwinCard extends LitElement {
       position: absolute;
       inset: -1px;
       border-radius: inherit;
-      border: 2px solid var(--error-color, #db4437);
+      border: 2px solid var(--_err);
       pointer-events: none;
       animation: ring 1.8s ease-out infinite;
     }
     .pin.selected .face {
-      outline: 3px solid var(--primary-color, #03a9f4);
-      outline-offset: 3px;
-      transform: scale(1.1);
-    }
-    .pin.selected:active .face {
-      transform: scale(1.02);
+      outline: 2px solid var(--_accent);
+      outline-offset: 2px;
     }
     .pin.missing .face,
     .pin.unavailable .face {
       border-style: dashed;
-      border-color: rgba(255, 255, 255, 0.4);
-      border-color: color-mix(in srgb, currentColor 45%, transparent);
+      border-color: var(--_hud-border-strong);
     }
     .pin.missing .face > *,
     .pin.unavailable .face > * {
-      opacity: 0.7;
+      opacity: 0.65;
     }
     .pin svg {
       width: var(--mdc-icon-size);
@@ -1231,15 +1279,16 @@ export class RoomTwinCard extends LitElement {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 14px;
+      gap: 12px;
       padding: 16px;
-      color: rgba(255, 255, 255, 0.85);
+      color: var(--_hud-fg);
       text-align: center;
     }
     .overlay span {
       max-width: 460px;
-      font-size: 13px;
-      letter-spacing: 0.02em;
+      font-family: var(--_font-mono);
+      font-size: 12px;
+      letter-spacing: 0.03em;
       font-variant-numeric: tabular-nums;
     }
     .overlay ha-alert {
@@ -1247,48 +1296,32 @@ export class RoomTwinCard extends LitElement {
       text-align: left;
     }
     .glyph {
-      width: 44px;
-      height: 44px;
-      fill: var(--primary-color, #03a9f4);
-      filter: drop-shadow(0 0 12px color-mix(in srgb, var(--primary-color, #03a9f4) 60%, transparent));
-      animation: float 2.4s ease-in-out infinite;
+      width: 36px;
+      height: 36px;
+      fill: var(--_accent);
     }
     .bar {
-      width: min(260px, 60%);
-      height: 6px;
-      border-radius: 3px;
-      background: rgba(255, 255, 255, 0.12);
+      width: min(240px, 60%);
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(239, 237, 232, 0.14);
       overflow: hidden;
     }
     .bar > div {
-      position: relative;
       height: 100%;
-      overflow: hidden;
       border-radius: inherit;
-      background: var(--primary-color, #03a9f4);
-      transition: width 0.3s ease;
-    }
-    /* A var() inside makes an unsupported color-mix fail at computed time, past the fallback above. */
-    @supports (color: color-mix(in srgb, red, blue)) {
-      .bar > div {
-        background: linear-gradient(90deg, color-mix(in srgb, var(--primary-color, #03a9f4) 55%, white), var(--primary-color, #03a9f4));
-      }
-    }
-    .bar > div::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
-      transform: translateX(-100%);
-      animation: shimmer 1.4s linear infinite;
+      background: var(--_accent);
+      transition: width 0.25s ease;
     }
     .retry {
       font: inherit;
-      padding: 8px 18px;
-      border: none;
-      border-radius: 18px;
-      background: var(--primary-color, #03a9f4);
-      color: var(--text-primary-color, #fff);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border: 1px solid var(--_accent);
+      border-radius: 4px;
+      background: var(--_accent);
+      color: var(--_on-accent);
       cursor: pointer;
     }
     .tools {
@@ -1296,82 +1329,84 @@ export class RoomTwinCard extends LitElement {
       top: 10px;
       right: 10px;
       display: flex;
-      gap: 8px;
-      animation: fade-in 0.4s ease 0.3s backwards;
+      gap: 6px;
+      animation: fade-in 0.3s ease 0.2s backwards;
     }
     .tools button {
       display: flex;
       align-items: center;
       justify-content: center;
       position: relative;
-      width: 40px;
-      height: 40px;
+      width: 34px;
+      height: 34px;
       padding: 0;
-      border-radius: 50%;
+      border-radius: 4px;
       cursor: pointer;
       transition:
-        background-color 0.2s,
-        transform 0.15s;
+        background-color 0.14s ease,
+        border-color 0.14s ease;
     }
     .tools button:hover {
-      background: rgba(18, 20, 26, 0.8);
+      border-color: var(--_hud-border-strong);
+      background: rgba(34, 34, 31, 0.96);
     }
     .tools button.unsaved::after {
       content: "";
       position: absolute;
       top: 3px;
       right: 3px;
-      width: 9px;
-      height: 9px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
-      background: var(--warning-color, #ffa600);
-    }
-    .tools button:active {
-      transform: scale(0.92);
+      background: var(--_warn);
     }
     .tools button:focus-visible,
     .retry:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
+      outline: 2px solid var(--_accent);
       outline-offset: 2px;
     }
     .tools svg {
-      width: 22px;
-      height: 22px;
+      width: 18px;
+      height: 18px;
       fill: currentColor;
     }
     .badge {
       position: absolute;
-      top: 14px;
+      top: 10px;
       left: 10px;
       display: flex;
       align-items: center;
       gap: 6px;
-      height: 32px;
+      height: 28px;
       box-sizing: border-box;
-      padding: 0 12px 0 10px;
-      border-radius: 16px;
-      font-size: 13px;
-      font-weight: 500;
+      padding: 0 10px 0 8px;
+      border-radius: 4px;
+      border-left: 2px solid var(--_accent);
+      font-family: var(--_font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
       pointer-events: none;
-      animation: fade-in 0.3s ease;
+      animation: fade-in 0.25s ease;
     }
     .badge svg {
-      width: 16px;
-      height: 16px;
-      fill: var(--primary-color, #03a9f4);
+      width: 14px;
+      height: 14px;
+      fill: var(--_accent);
     }
     @container (max-width: 520px) {
       .pin {
-        --size: var(--roomtwin-pin-size, 32px);
+        --size: var(--roomtwin-pin-size, 30px);
       }
       .face {
-        font-size: 12px;
+        font-size: 11.5px;
       }
     }
     @keyframes pin-in {
       from {
         opacity: 0;
-        transform: translateY(8px) scale(0.3);
+        transform: translateY(6px) scale(0.85);
       }
     }
     @keyframes ring {
@@ -1380,18 +1415,7 @@ export class RoomTwinCard extends LitElement {
       }
       to {
         opacity: 0;
-        transform: scale(1.6);
-      }
-    }
-    @keyframes float {
-      50% {
-        opacity: 0.6;
-        transform: translateY(-5px);
-      }
-    }
-    @keyframes shimmer {
-      to {
-        transform: translateX(100%);
+        transform: scale(1.35);
       }
     }
     @keyframes fade-in {
@@ -1410,11 +1434,9 @@ export class RoomTwinCard extends LitElement {
     }
     @media (prefers-reduced-motion: reduce) {
       .face,
-      .glyph,
       .tools,
       .views,
-      .badge,
-      .bar > div::after {
+      .badge {
         animation: none;
       }
       .pin.alert .face::after {
@@ -1442,5 +1464,5 @@ if (!customElements.get("roomtwin-card")) {
     description: "A Gaussian splat of a real room with your lights and sensors pinned where they are.",
     documentationURL: "https://github.com/Booyaka101/roomtwin",
   });
-  console.info(`%c ROOMTWIN %c ${VERSION} `, "background:#ffb300;color:#000;font-weight:700", "");
+  console.info(`%c ROOMTWIN %c ${VERSION} `, "background:#c24d2c;color:#ffffff;font-weight:700", "");
 }

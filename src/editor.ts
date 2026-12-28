@@ -131,7 +131,7 @@ function yamlLines(value: unknown, indent: string): string[] {
 
 /** The card config as the dashboard should store it, leaving out options that are at their default. */
 export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
-  const { type, splat, up, floor, ceiling_cut, aspect_ratio, lod, lod_scale, occlude_pins, camera, ambient, views, portals, lights, pins, ...rest } = config;
+  const { type, splat, up, floor, ceiling_cut, aspect_ratio, lod, lod_scale, sort_precision, occlude_pins, camera, ambient, views, portals, lights, pins, ...rest } = config;
   // Only the card's own numbers pick up float noise from sliders and taps. Actions and other cards' options stay exact.
   const point = (v: Vec3) => v.map((n) => round(n));
   const serializedAmbient = ambient
@@ -179,6 +179,7 @@ export function toCardConfig(config: RoomTwinConfig): Record<string, unknown> {
     aspect_ratio,
     lod: lod ? undefined : false,
     lod_scale: lod_scale === 1 ? undefined : round(lod_scale),
+    sort_precision: sort_precision === 16 ? 16 : undefined,
     occlude_pins: occlude_pins ? true : undefined,
     camera: camera && { position: point(camera.position), target: point(camera.target) },
     ambient: serializedAmbient,
@@ -948,6 +949,20 @@ export class RoomTwinEditor extends LitElement {
     return this.textField("Icon", "icon", placeholder);
   }
 
+  /** Custom tactile switch matching the Booyaka Instrument design system (zero OS blue checkbox chrome). */
+  private toggleSwitch(label: string, checked: boolean, onChange: (checked: boolean) => void, sub?: string) {
+    return html`<label class="switch-row">
+      <span class="switch-copy">
+        <span class="switch-title">${label}</span>
+        ${sub ? html`<span class="switch-sub">${sub}</span>` : nothing}
+      </span>
+      <span class="sw-control">
+        <input class="sw-input" type="checkbox" .checked=${checked} @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)} />
+        <span class="sw-track"><span class="sw-thumb"></span></span>
+      </span>
+    </label>`;
+  }
+
   private renderTask() {
     if (this._floorPoints) {
       return html`<p>Tap ${3 - this._floorPoints.length} more point${this._floorPoints.length === 2 ? "" : "s"} on the floor, spread out.</p>
@@ -1006,19 +1021,23 @@ export class RoomTwinEditor extends LitElement {
         /></label>
         ${this.viewIconField(idx, view)}
         <div class="slider">
-          <label
-            ><input
-              type="checkbox"
-              .checked=${view.ceiling_cut !== undefined}
-              @change=${(e: Event) =>
-                this.commit(
-                  this.withView(idx, {
-                    ceiling_cut: (e.target as HTMLInputElement).checked ? (this.config.ceiling_cut ?? suggestedCut) : undefined,
-                  }),
-                )}
-            />
-            View ceiling cut</label
-          >
+          <label class="sw-inline">
+            <span class="sw-control sw-compact">
+              <input
+                class="sw-input"
+                type="checkbox"
+                .checked=${view.ceiling_cut !== undefined}
+                @change=${(e: Event) =>
+                  this.commit(
+                    this.withView(idx, {
+                      ceiling_cut: (e.target as HTMLInputElement).checked ? (this.config.ceiling_cut ?? suggestedCut) : undefined,
+                    }),
+                  )}
+              />
+              <span class="sw-track"><span class="sw-thumb"></span></span>
+            </span>
+            <span>View ceiling cut</span>
+          </label>
           <input
             type="range"
             min=${Math.min(step * 10, view.ceiling_cut ?? Infinity)}
@@ -1051,6 +1070,18 @@ export class RoomTwinEditor extends LitElement {
           ? html`${this.slider("Radius (m)", "radius", Math.max(0.01, ranges.step * 10), ranges.radiusMax, ranges.step)}
             ${this.slider("Soft edge (m)", "soft_edge", 0, ranges.softEdgeMax, ranges.step)}
             ${this.slider("Brightness when off", "off_dim", 0, 1, 0.01)}
+            ${this.toggleSwitch(
+              "Stop light at walls (occlusion probe)",
+              !!light.occlude,
+              (checked) =>
+                this.commit(
+                  this.withBinding("light", this._selected!.index, {
+                    occlude: checked ? true : undefined,
+                    occlusion_probe: checked ? light.occlusion_probe : undefined,
+                  }),
+                ),
+              "Bakes a directional visibility probe so this lamp does not bleed through walls.",
+            )}
             <div class="row">
               <button
                 @click=${() => {
@@ -1105,7 +1136,7 @@ export class RoomTwinEditor extends LitElement {
         <p class="note" role="status">${this._message}</p>
       </section>
       ${bindings.length
-        ? html`<h3>In this room</h3>
+        ? html`<h3>01 / In this room</h3>
           <section class="chips">
             ${bindings.map(
               (b) => html`<button
@@ -1119,7 +1150,7 @@ export class RoomTwinEditor extends LitElement {
             )}
           </section>`
         : nothing}
-      <h3>Views</h3>
+      <h3>02 / Views</h3>
       <section class="room">
         ${views.length
           ? html`<div class="chips">
@@ -1139,18 +1170,14 @@ export class RoomTwinEditor extends LitElement {
           <button ?disabled=${views.length >= MAX_VIEWS} @click=${this.saveCurrentView}>Save current view as preset</button>
         </div>
       </section>
-      <h3>Ambient daylight</h3>
+      <h3>03 / Ambient daylight</h3>
       <section class="room">
-        <div class="row">
-          <label
-            ><input
-              type="checkbox"
-              .checked=${!!ambient}
-              @change=${(e: Event) => this.toggleAmbient((e.target as HTMLInputElement).checked)}
-            />
-            Follow daylight (sun or illuminance sensor)</label
-          >
-        </div>
+        ${this.toggleSwitch(
+          "Follow daylight (sun or illuminance sensor)",
+          !!ambient,
+          (checked) => this.toggleAmbient(checked),
+          "Dims the room smoothly at night while compensating active lamps.",
+        )}
         ${ambient
           ? html`${this.ambientEntityField(ambient)}
               <label class="slider">
@@ -1225,11 +1252,22 @@ export class RoomTwinEditor extends LitElement {
                 : nothing}`
           : nothing}
       </section>
-      <h3>Room</h3>
+      <h3>04 / Room &amp; performance</h3>
       <section class="room">
         <div class="slider">
-          <label><input type="checkbox" .checked=${cut !== undefined} @change=${(e: Event) =>
-            this.commit({ ...this.config, ceiling_cut: (e.target as HTMLInputElement).checked ? suggestedCut : undefined })} /> Ceiling cut</label>
+          <label class="sw-inline">
+            <span class="sw-control sw-compact">
+              <input
+                class="sw-input"
+                type="checkbox"
+                .checked=${cut !== undefined}
+                @change=${(e: Event) =>
+                  this.commit({ ...this.config, ceiling_cut: (e.target as HTMLInputElement).checked ? suggestedCut : undefined })}
+              />
+              <span class="sw-track"><span class="sw-thumb"></span></span>
+            </span>
+            <span>Ceiling cut</span>
+          </label>
           <input
             type="range"
             min=${Math.min(step * 10, cut ?? Infinity)}
@@ -1243,6 +1281,18 @@ export class RoomTwinEditor extends LitElement {
           />
           <output>${cut === undefined ? "off" : `${cut} m`}</output>
         </div>
+        ${this.toggleSwitch(
+          "Dim pins behind walls",
+          this.config.occlude_pins,
+          (checked) => this.commit({ ...this.config, occlude_pins: checked }),
+          "Fades pins blocked by room geometry once the camera settles.",
+        )}
+        ${this.toggleSwitch(
+          "16-bit tablet sort",
+          this.config.sort_precision === 16,
+          (checked) => this.commit({ ...this.config, sort_precision: checked ? 16 : undefined }),
+          "Uses Spark 2.5 float16 depth sorting for lower-power wall tablets.",
+        )}
         <div class="row">
           <button @click=${() => (this.clearTask(), (this._floorPoints = []))}>
             Set floor (tap 3 points)
@@ -1275,9 +1325,22 @@ export class RoomTwinEditor extends LitElement {
     :host {
       display: block;
       padding: 12px 16px 16px;
-      font-size: 14px;
-      color: var(--primary-text-color);
-      --accent: var(--primary-color, #03a9f4);
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--primary-text-color, var(--ink, #161614));
+      background: var(--card-background-color, var(--surface, #ffffff));
+      border-top: 1px solid var(--divider-color, var(--border, #dfddd4));
+      --_accent: var(--primary-color, var(--accent, #c24d2c));
+      --_on-accent: var(--text-primary-color, var(--on-accent, #ffffff));
+      --_surface: var(--card-background-color, var(--surface, #ffffff));
+      --_subtle: var(--secondary-background-color, var(--surface-subtle, #eeece5));
+      --_border: var(--divider-color, var(--border, #dfddd4));
+      --_border-strong: var(--border-strong, var(--divider-color, #c8c5b9));
+      --_ink-2: var(--secondary-text-color, var(--ink-2, #5c5a54));
+      --_ink-3: var(--ink-3, var(--secondary-text-color, #838077));
+      --_err: var(--error-color, var(--crimson, #b42318));
+      --_font-mono: var(--code-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+      accent-color: var(--_accent);
     }
     section {
       margin: 8px 0;
@@ -1286,19 +1349,23 @@ export class RoomTwinEditor extends LitElement {
       margin: 4px 0;
     }
     h3 {
-      margin: 16px 0 6px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
+      margin: 16px 0 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--_border);
+      font-family: var(--_font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
       text-transform: uppercase;
-      color: var(--secondary-text-color);
+      color: var(--_ink-3);
     }
     .task {
       margin-top: 0;
-      padding: 10px 14px;
-      border-radius: 12px;
-      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-      background: color-mix(in srgb, var(--accent) 8%, transparent);
+      padding: 10px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--_border);
+      border-left: 2px solid var(--_accent);
+      background: var(--_subtle);
     }
     :host([hidden]) {
       display: none;
@@ -1307,7 +1374,8 @@ export class RoomTwinEditor extends LitElement {
       outline: none;
     }
     .note {
-      color: var(--secondary-text-color);
+      font-size: 12px;
+      color: var(--_ink-2);
     }
     .note:empty {
       margin: 0;
@@ -1318,49 +1386,65 @@ export class RoomTwinEditor extends LitElement {
       }
     }
     .note.error {
-      color: var(--error-color, #db4437);
+      color: var(--_err);
     }
     .row {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
       margin-top: 8px;
     }
     button {
       font: inherit;
-      min-height: 36px;
-      padding: 0 14px;
-      border-radius: 18px;
-      border: 1px solid var(--divider-color, #ccc);
-      background: var(--card-background-color, #fff);
-      color: var(--primary-text-color);
+      font-size: 12.5px;
+      font-weight: 600;
+      min-height: 32px;
+      padding: 0 12px;
+      border-radius: 4px;
+      border: 1px solid var(--_border-strong);
+      background: var(--_surface);
+      color: inherit;
       cursor: pointer;
       transition:
-        background-color 0.15s,
-        border-color 0.15s;
+        background-color 0.12s ease,
+        border-color 0.12s ease,
+        color 0.12s ease;
     }
     button:hover:not(:disabled) {
-      border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-      background: color-mix(in srgb, var(--accent) 10%, var(--card-background-color, #fff));
+      border-color: var(--_accent);
+      background: var(--_subtle);
     }
     button:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
+      outline: 2px solid var(--_accent);
+      outline-offset: 1px;
     }
     button:disabled {
-      opacity: 0.4;
-      cursor: default;
+      background: var(--_subtle);
+      color: var(--_ink-3);
+      border-color: var(--_border);
+      opacity: 1;
+      cursor: not-allowed;
     }
     button.primary,
     .chip.selected,
     button.primary:hover:not(:disabled),
     .chip.selected:hover {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--text-primary-color, #fff);
+      background: var(--_accent);
+      border-color: var(--_accent);
+      color: var(--_on-accent);
+    }
+    button.primary:disabled {
+      background: var(--_subtle);
+      border-color: var(--_border);
+      color: var(--_ink-3);
+      opacity: 1;
     }
     button.danger {
-      color: var(--error-color, #db4437);
+      color: var(--_err);
+      border-color: var(--_border-strong);
+    }
+    button.danger:hover:not(:disabled) {
+      border-color: var(--_err);
     }
     .chips {
       display: flex;
@@ -1372,55 +1456,145 @@ export class RoomTwinEditor extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 0 12px 0 8px;
+      padding: 0 10px 0 8px;
     }
     .chip svg {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       flex: none;
-      fill: var(--accent);
+      fill: var(--_accent);
     }
     .chip svg.light {
-      fill: var(--state-light-active-color, #ffc107);
+      fill: var(--state-light-active-color, var(--ochre, #a16207));
     }
     .chip.selected svg {
       fill: currentColor;
     }
     .slider {
       display: grid;
-      grid-template-columns: 11em 1fr 4em;
+      grid-template-columns: 12em 1fr 4.5em;
       align-items: center;
       gap: 8px;
-      min-height: 36px;
+      min-height: 32px;
     }
     .slider output {
       text-align: right;
+      font-family: var(--_font-mono);
+      font-size: 11.5px;
       font-variant-numeric: tabular-nums;
-      color: var(--secondary-text-color);
+      color: var(--_ink-2);
     }
-    input[type="range"],
-    input[type="checkbox"] {
-      accent-color: var(--accent);
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 0;
+      cursor: pointer;
+      user-select: none;
+    }
+    .switch-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .switch-title {
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .switch-sub {
+      font-size: 11px;
+      color: var(--_ink-3);
+    }
+    .sw-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12.5px;
+    }
+    .sw-control {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .sw-input {
+      position: absolute;
+      opacity: 0;
+      width: 34px;
+      height: 18px;
+      margin: 0;
+      cursor: pointer;
+    }
+    .sw-track {
+      width: 34px;
+      height: 18px;
+      border-radius: 999px;
+      background: var(--switch-off, #838077);
+      border: 1px solid var(--_border-strong);
+      position: relative;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .sw-thumb {
+      position: absolute;
+      top: 1px;
+      left: 1px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--switch-thumb, #ffffff);
+      transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .sw-input:checked + .sw-track {
+      background: var(--_accent);
+      border-color: var(--_accent);
+    }
+    .sw-input:checked + .sw-track .sw-thumb {
+      transform: translateX(16px);
+    }
+    .sw-input:focus-visible + .sw-track {
+      outline: 2px solid var(--_accent);
+      outline-offset: 2px;
+    }
+    .sw-compact .sw-input,
+    .sw-compact .sw-track {
+      width: 28px;
+      height: 16px;
+    }
+    .sw-compact .sw-thumb {
+      width: 12px;
+      height: 12px;
+    }
+    .sw-compact .sw-input:checked + .sw-track .sw-thumb {
+      transform: translateX(12px);
+    }
+    input[type="range"] {
+      accent-color: var(--_accent);
     }
     input.entity,
     .slider input:not([type]),
     .slider input[type="number"] {
       font: inherit;
-      padding: 7px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--divider-color, #ccc);
-      background: var(--card-background-color, #fff);
-      color: var(--primary-text-color);
+      font-size: 12.5px;
+      padding: 6px 9px;
+      border-radius: 4px;
+      border: 1px solid var(--_border-strong);
+      background: var(--_surface);
+      color: inherit;
     }
     input.entity:focus,
     .slider input:not([type]):focus,
     .slider input[type="number"]:focus {
       outline: none;
-      border-color: var(--accent);
+      border-color: var(--_accent);
     }
     input.entity {
       width: 100%;
       box-sizing: border-box;
+      font-family: var(--_font-mono);
     }
     /* HA's own pickers bring their own field styling; they just need to fill the row. */
     .slider ha-entity-picker,
@@ -1432,26 +1606,31 @@ export class RoomTwinEditor extends LitElement {
     .footer {
       margin-top: 16px;
       padding-top: 12px;
-      border-top: 1px solid var(--divider-color, #ccc);
+      border-top: 1px solid var(--_border);
     }
     details {
       margin-top: 8px;
     }
     summary {
       cursor: pointer;
-      color: var(--secondary-text-color);
+      font-family: var(--_font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--_ink-2);
     }
     textarea {
       width: 100%;
       box-sizing: border-box;
       margin-top: 6px;
       padding: 8px;
-      border-radius: 8px;
-      border: 1px solid var(--divider-color, #ccc);
-      background: var(--secondary-background-color, transparent);
-      color: var(--primary-text-color);
-      font-family: var(--code-font-family, monospace);
+      border-radius: 4px;
+      border: 1px solid var(--_border-strong);
+      background: var(--_subtle);
+      color: inherit;
+      font-family: var(--_font-mono);
       font-size: 12px;
+      font-variant-numeric: tabular-nums;
     }
   `;
 }

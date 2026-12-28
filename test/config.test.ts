@@ -346,3 +346,11 @@ test("aspectRatio", () => {
   expect(() => aspectRatio(61)).toThrow('Put it in quotes: "1:1"');
   expect(() => aspectRatio(243)).toThrow('unquoted 4:3. Put it in quotes: "4:3"');
 });
+
+test("sort_precision accepts 16 or 32 and rejects other values", () => {
+  expect(parseConfig({ splat: "/local/room.spz" }).sort_precision).toBeUndefined();
+  expect(parseConfig({ splat: "/local/room.spz", sort_precision: 16 }).sort_precision).toBe(16);
+  expect(parseConfig({ splat: "/local/room.spz", sort_precision: 32 }).sort_precision).toBe(32);
+  expect(() => parseConfig({ splat: "/local/room.spz", sort_precision: 8 })).toThrow(/sort_precision must be 16 or 32/);
+  expect(() => parseConfig({ splat: "/local/room.spz", sort_precision: "16" })).toThrow(/sort_precision must be 16 or 32/);
+});

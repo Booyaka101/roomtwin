@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { RoomPortal } from "../src/config";
-import { Flight, PLY_WARN_BYTES, PortalStreamer, httpErrorMessage, plyWarning, savingData, streamModeFor, type PortalMeshHandle } from "../src/scene";
+import { Flight, PLY_WARN_BYTES, PortalStreamer, SplatLoadError, httpErrorMessage, inspectSpzHeader, plyWarning, savingData, streamModeFor, type PortalMeshHandle } from "../src/scene";
 
 test("a 404 under /local names the URL and the folder it maps to", () => {
   expect(httpErrorMessage("/local/roomtwin/living.spz", 404, "Not Found")).toBe(
@@ -51,12 +51,39 @@ test("a flight swings the short way round and keeps its distance", () => {
   expect(position.length()).toBeCloseTo(2);
 });
 
-test("streamModeFor chooses paged-rad for .rad with LoD, stream-sog for .sog, and buffered otherwise", () => {
+test("streamModeFor chooses paged-rad for .rad with LoD, stream-spz for .spz, stream-sog for .sog, and buffered otherwise", () => {
   expect(streamModeFor("/local/roomtwin/living.rad", true)).toBe("paged-rad");
   expect(streamModeFor("/local/roomtwin/living.rad?v=1", false)).toBe("buffered");
   expect(streamModeFor("/local/roomtwin/kitchen.sog", true)).toBe("stream-sog");
   expect(streamModeFor("/local/roomtwin/kitchen.sog", false)).toBe("stream-sog");
-  expect(streamModeFor("/local/roomtwin/hall.spz", true)).toBe("buffered");
+  expect(streamModeFor("/local/roomtwin/hall.spz", true)).toBe("stream-spz");
+  expect(streamModeFor("/local/roomtwin/raw.ply", true)).toBe("buffered");
+});
+
+test("inspectSpzHeader recognizes gzip v2/v3, NGSP v4+, HTML error pages, and malformed payloads", () => {
+  const gzip = new Uint8Array(16);
+  gzip[0] = 0x1f;
+  gzip[1] = 0x8b;
+  expect(inspectSpzHeader(gzip, "/local/room.spz")).toEqual({ container: "gzip" });
+
+  const v4 = new Uint8Array(32);
+  const view = new DataView(v4.buffer);
+  view.setUint32(0, 0x5053474e, true); // "NGSP"
+  view.setUint32(4, 4, true);
+  expect(inspectSpzHeader(v4, "/local/room.spz")).toEqual({ container: "ngsp", version: 4 });
+
+  view.setUint32(4, 5, true);
+  expect(inspectSpzHeader(v4, "/local/room.spz")).toEqual({ container: "ngsp", version: 5 });
+
+  const html = new TextEncoder().encode("<!doctype html><html><body>404</body></html>");
+  expect(() => inspectSpzHeader(html, "/local/room.spz")).toThrow(SplatLoadError);
+  expect(() => inspectSpzHeader(html, "/local/room.spz")).toThrow(/HTML instead of an \.spz/);
+
+  const bomHtml = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("  <html>404</html>")]);
+  expect(() => inspectSpzHeader(bomHtml, "/local/room.spz")).toThrow(/HTML instead of an \.spz/);
+
+  expect(() => inspectSpzHeader(new Uint8Array(4), "/local/room.spz")).toThrow(/too short/);
+  expect(() => inspectSpzHeader(new Uint8Array(16), "/local/room.spz")).toThrow(/unrecognized \.spz header/);
 });
 
 test("PortalStreamer prefetches within threshold, holds hysteresis, and evicts beyond unload_distance", async () => {

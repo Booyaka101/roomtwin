@@ -1,11 +1,26 @@
 // Converts a Gaussian splat .ply (Brush, gsplat, Postshot, ...) to .spz with Spark's own encoder.
-// Usage: node tools/capture/ply-to-spz.mjs input.ply [output.spz]
+// Usage: node tools/capture/ply-to-spz.mjs input.ply [output.spz] [--version 2|3]
 import { readFile, writeFile } from "node:fs/promises";
 import { transcodeSpz } from "@sparkjsdev/spark";
 
-const [input, outputArg] = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+let version;
+const positional = [];
+for (let i = 0; i < rawArgs.length; i++) {
+  if (rawArgs[i] === "--version" && rawArgs[i + 1]) {
+    const parsed = Number(rawArgs[++i]);
+    if (parsed !== 2 && parsed !== 3) {
+      console.error(`Unsupported --version "${parsed}". Expected 2 or 3.`);
+      process.exit(2);
+    }
+    version = parsed;
+  } else {
+    positional.push(rawArgs[i]);
+  }
+}
+const [input, outputArg] = positional;
 if (!input) {
-  console.error("Usage: node tools/capture/ply-to-spz.mjs input.ply [output.spz]");
+  console.error("Usage: node tools/capture/ply-to-spz.mjs input.ply [output.spz] [--version 2|3]");
   process.exit(2);
 }
 const output = outputArg ?? input.replace(/\.ply$/i, "") + ".spz";
@@ -28,7 +43,11 @@ async function transcode(options) {
     }
   }
 }
-const { fileBytes: spz } = await transcode({ inputs: [{ fileBytes, pathOrUrl: input }], maxSh: 3 }).catch((err) => {
+const { fileBytes: spz } = await transcode({
+  inputs: [{ fileBytes, pathOrUrl: input }],
+  maxSh: 3,
+  ...(version ? { version } : {}),
+}).catch((err) => {
   console.error(`Cannot convert ${input}: ${err.message ?? err}`);
   process.exit(1);
 });

@@ -25,7 +25,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg">
-      <img alt="Release v0.4.0" src=".github/assets/btn-3-light.svg" height="34">
+      <img alt="Release v0.5.0" src=".github/assets/btn-3-light.svg" height="34">
     </picture>
   </a>
 </p>
@@ -300,7 +300,10 @@ pins:
 | `aspect_ratio` | `16:9` | Card shape, as `"4:3"` or a number like `1.5`. In a YAML-mode dashboard keep the quotes, because Home Assistant reads an unquoted 16:9 there as the number 969. The card says so if that happens. |
 | `lod` | `true` | Spark's level of detail, which keeps large captures smooth. Leave it on unless a capture renders wrongly. |
 | `lod_scale` | `1` | How many splats level of detail may draw, from 0.1 to 8. Lower it for a slow tablet, raise it on a strong desktop GPU. |
+| `sort_precision` | `32` | Spark 2.5 CPU depth sort precision: `32` (default) or `16` (faster float16 sorting for low-power wall tablets). |
 | `occlude_pins` | `false` | Dim pins that have something solid between them and the camera, since they are behind a wall, to a quarter. Hovering, focusing or selecting one brings it back. Off by default: thin or dark objects can shade a pin that is really in plain sight. |
+| `lights[].occlude` | `false` | Bake a directional visibility probe so the light stops at nearby walls instead of bleeding through them. Toggleable per light in the live editor. |
+| `portals` | none | Up to 16 linked neighboring room splats (`id`, `name`, `splat`, `anchor`, optional `offset`, `prefetch_distance`, `unload_distance`, optional `camera`) that stream progressively on approach and appear as doorway buttons in the bottom toolbar. |
 | `lights[].entity` | required | A `light` or `switch` entity. |
 | `lights[].anchor` | required | Centre of the lit region, in capture coordinates. Place it with the editor. |
 | `lights[].radius` | `1.0` | Radius of the region the light affects. |
@@ -329,10 +332,10 @@ A theme can set these, or card-mod on a single card:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `--roomtwin-pin-size` | `36px`, `32px` on cards 520px wide or less | Height of a pin. The icon scales with it. |
-| `--roomtwin-pin-background` | `rgba(18, 20, 26, 0.75)` | Background of the pin, around its icon. |
-| `--roomtwin-pin-text-color` | `#fff` | Label colour, and the icon colour on pins that are off or idle. |
-| `--roomtwin-stage-background` | `radial-gradient(120% 100% at 50% 30%, #262a31, #111 70%)` | What shows behind the room while it loads and around its edges. |
+| `--roomtwin-pin-size` | `34px`, `30px` on cards 520px wide or less | Height of a pin. The icon scales with it. |
+| `--roomtwin-pin-background` | `rgba(17, 17, 16, 0.88)` | Background of the pin, around its icon. |
+| `--roomtwin-pin-text-color` | `#efede8` | Label colour, and the icon colour on pins that are off or idle. |
+| `--roomtwin-stage-background` | `#111110` | What shows behind the room while it loads and around its edges. |
 
 Active pins use Home Assistant's own state colours, like `--state-cover-open-color` or `--state-active-color`, so a theme that sets those changes the pins too. In a theme file the names go without the leading dashes:
 
@@ -403,7 +406,7 @@ npm run typecheck
 npm run build     # writes dist/roomtwin-card.js
 ```
 
-The card uses Lit, three.js and [Spark](https://sparkjs.dev) 2.2.0, bundled by Rollup into one file.
+The card uses Lit, three.js and [Spark](https://sparkjs.dev) 2.5.0 (supporting SPZ v2/v3/v4, SOG v2/v3, `.rad` paged LoD, and `.ply`), bundled by Rollup into one file.
 
 `npm run demo -- --serve` builds the live demo, the card on a real room with a simulated home around it, and serves it at http://localhost:4173. It uses the scan and the card's YAML in `demo/`; [demo/README.md](demo/README.md) covers swapping in your own room and publishing it on GitHub Pages.
 

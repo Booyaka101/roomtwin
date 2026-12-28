@@ -1,6 +1,7 @@
 import { html, nothing, render, svg } from "lit";
 import { domainOf, type HassEntity, type HomeAssistant } from "../src/hass";
 import { activeColor, pinState } from "../src/pins";
+import { VERSION } from "../src/version";
 import { SimHome, formatState, type StateOverrides } from "./home";
 import { defaultIcon } from "./icons";
 
@@ -33,6 +34,7 @@ interface ActionConfig {
 interface RoomTwinCardElement extends HTMLElement {
   setConfig(config: unknown): void;
   hass: HomeAssistant;
+  telemetry?: { renders: number; mode: string; activeSplats: number; status: string };
 }
 
 let icons: Record<string, string> = {};
@@ -108,13 +110,22 @@ function box(style: (host: HTMLElement) => string): CustomElementConstructor {
   };
 }
 
-const DemoCard = box(() => "background: var(--card-background-color); border-radius: 12px;");
+const DemoCard = box(() => "background: var(--card-background-color); border-radius: 6px;");
 
 const DemoAlert = box((host) => {
   const warning = host.getAttribute("alert-type") === "warning";
-  const [edge, fill] = warning ? ["#ffa600", "rgba(255, 166, 0, 0.12)"] : ["var(--error-color)", "rgba(219, 68, 55, 0.15)"];
-  return `padding: 10px 14px; border-radius: 8px; text-align: left; border-left: 4px solid ${edge}; background: ${fill};`;
+  const [edge, fill, ink] = warning
+    ? ["var(--ochre)", "var(--ochre-soft)", "var(--ochre-ink)"]
+    : ["var(--crimson)", "var(--crimson-soft)", "var(--crimson-ink)"];
+  return `padding: 8px 12px; border-radius: 4px; text-align: left; border: 1px solid var(--border); border-left: 2px solid ${edge}; background: ${fill}; color: ${ink}; font-size: 12px;`;
 });
+
+function switchControl(checked: boolean, label: string, onChange: () => void) {
+  return html`<label class="sw-control" title=${label}>
+    <input class="sw-input" type="checkbox" aria-label=${label} .checked=${checked} @change=${onChange} />
+    <span class="sw-track"><span class="sw-thumb"></span></span>
+  </label>`;
+}
 
 function controls(home: SimHome, stateObj: HassEntity, detailed: boolean) {
   const id = stateObj.entity_id;
@@ -124,7 +135,9 @@ function controls(home: SimHome, stateObj: HassEntity, detailed: boolean) {
   const on = stateObj.state === "on";
   if (["light", "switch", "fan", "input_boolean"].includes(domain)) {
     const light = detailed && domain === "light" && on;
-    return html`<button class=${on ? "on" : ""} @click=${() => call(domain, "toggle")}>${on ? "Turn off" : "Turn on"}</button>
+    return html`${detailed
+        ? html`<button class=${on ? "btn primary" : "btn"} @click=${() => call(domain, "toggle")}>${on ? "Turn off" : "Turn on"}</button>`
+        : switchControl(on, `${on ? "Turn off" : "Turn on"} ${stateObj.attributes.friendly_name}`, () => call(domain, "toggle"))}
       ${light
         ? html`<label class="slider">Brightness
               <input type="range" min="1" max="255" .value=${String(stateObj.attributes.brightness ?? 255)}
@@ -157,35 +170,35 @@ function controls(home: SimHome, stateObj: HassEntity, detailed: boolean) {
     // One button that changes its label, so keyboard focus stays on it while the cover moves.
     const moving = stateObj.state === "opening" || stateObj.state === "closing";
     const [service, label] = moving ? ["stop_cover", "Stop"] : stateObj.state === "open" ? ["close_cover", "Close"] : ["open_cover", "Open"];
-    return html`<button @click=${() => call("cover", service)}>${label}</button>`;
+    return html`<button class="btn" @click=${() => call("cover", service)}>${label}</button>`;
   }
   if (domain === "lock") {
     const locked = stateObj.state === "locked";
-    return html`<button @click=${() => call("lock", locked ? "unlock" : "lock")}>${locked ? "Unlock" : "Lock"}</button>`;
+    return html`<button class="btn" @click=${() => call("lock", locked ? "unlock" : "lock")}>${locked ? "Unlock" : "Lock"}</button>`;
   }
   if (domain === "binary_sensor") {
     const opening = ["door", "garage_door", "window", "opening"].includes(String(stateObj.attributes.device_class));
-    const label = opening ? (on ? "Close it" : "Open it") : on ? "Clear" : "Trigger";
-    return html`<button @click=${() => home.set(id, on ? "off" : "on")}>${label}</button>`;
+    const label = opening ? (on ? "Close" : "Open") : on ? "Clear" : "Trigger";
+    return html`<button class="btn" @click=${() => home.set(id, on ? "off" : "on")}>${label}</button>`;
   }
   if (domain === "media_player") {
     const playing = stateObj.state === "playing";
-    return html`<button class=${playing ? "on" : ""} @click=${() => call(domain, "media_play_pause")}>${playing ? "Pause" : "Play"}</button>`;
+    return html`<button class=${playing ? "btn primary" : "btn"} @click=${() => call(domain, "media_play_pause")}>${playing ? "Pause" : "Play"}</button>`;
   }
   if (domain === "climate") {
     const target = Number(stateObj.attributes.temperature);
     const nudge = (step: number) => call(domain, "set_temperature", { temperature: target + step });
     return html`<span class="stepper">
-      <button aria-label="Lower the target" @click=${() => nudge(-0.5)}>-</button>
+      <button class="btn" aria-label="Lower the target" @click=${() => nudge(-0.5)}>-</button>
       <span aria-live="polite">${target} °C</span>
-      <button aria-label="Raise the target" @click=${() => nudge(0.5)}>+</button>
+      <button class="btn" aria-label="Raise the target" @click=${() => nudge(0.5)}>+</button>
     </span>`;
   }
   if (domain === "sun") {
     const day = stateObj.state === "above_horizon";
     const elev = typeof stateObj.attributes.elevation === "number" ? stateObj.attributes.elevation : day ? 35 : -12;
     return html`<button
-        class=${day ? "on" : ""}
+        class=${day ? "btn primary" : "btn"}
         @click=${() => home.set(id, day ? "below_horizon" : "above_horizon", { elevation: day ? -12 : 35 })}
       >
         ${day ? "Night" : "Day"}
@@ -207,8 +220,8 @@ function controls(home: SimHome, stateObj: HassEntity, detailed: boolean) {
           </label>`
         : nothing}`;
   }
-  if (domain === "scene" || domain === "script") return html`<button @click=${() => call(domain, "turn_on")}>Run</button>`;
-  if (domain === "button" || domain === "input_button") return html`<button @click=${() => call(domain, "press")}>Press</button>`;
+  if (domain === "scene" || domain === "script") return html`<button class="btn" @click=${() => call(domain, "turn_on")}>Run</button>`;
+  if (domain === "button" || domain === "input_button") return html`<button class="btn" @click=${() => call(domain, "press")}>Press</button>`;
   return nothing;
 }
 
@@ -229,11 +242,133 @@ function toggleService(stateObj: HassEntity): [string, string] {
 }
 
 function row(home: SimHome, stateObj: HassEntity, icon: string) {
-  return html`<li>
+  const state = pinState(stateObj);
+  const severity = state === "alert" ? "err" : state === "active" ? "ok" : state === "unavailable" || state === "missing" ? "warn" : "muted";
+  return html`<li class="entity-row" data-severity=${severity}>
     ${badge(stateObj, icon)}
     <span class="name">${stateObj.attributes.friendly_name}<small>${formatState(stateObj)}</small></span>
     <span class="controls" role="group" aria-label=${String(stateObj.attributes.friendly_name)}>${controls(home, stateObj, false)}</span>
   </li>`;
+}
+
+/** Syncs Warm Stone Light / Matte Carbon Dark with localStorage["booyaka:theme"], <meta name="color-scheme">, and same-origin iframes. */
+function initTheme(): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const btn = document.getElementById("theme-btn");
+  const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved = (): "light" | "dark" => {
+    const explicit = document.documentElement.dataset.theme;
+    if (explicit === "light" || explicit === "dark") return explicit;
+    return systemDark() ? "dark" : "light";
+  };
+  const apply = (theme: "light" | "dark" | null) => {
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+      if (meta) meta.content = theme;
+    } else {
+      delete document.documentElement.dataset.theme;
+      if (meta) meta.content = "light dark";
+    }
+    const active = resolved();
+    if (themeColor) themeColor.content = active === "dark" ? "#111110" : "#f6f5f0";
+    if (btn) {
+      btn.textContent = active === "dark" ? "☀" : "☾";
+      btn.title = active === "dark" ? "Switch to Warm Stone Light" : "Switch to Matte Carbon Dark";
+    }
+  };
+  apply((document.documentElement.dataset.theme as "light" | "dark" | undefined) ?? null);
+  btn?.addEventListener("click", () => {
+    const next: "light" | "dark" = resolved() === "dark" ? "light" : "dark";
+    const matchesSystem = (next === "dark") === systemDark();
+    try {
+      if (matchesSystem) localStorage.removeItem("booyaka:theme");
+      else localStorage.setItem("booyaka:theme", next);
+    } catch {
+      // Storage disabled; still apply for this session.
+    }
+    apply(matchesSystem ? null : next);
+  });
+  window.addEventListener("storage", (e) => {
+    if (e.key === "booyaka:theme") {
+      apply(e.newValue === "light" || e.newValue === "dark" ? e.newValue : null);
+    }
+  });
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== window.location.origin) return;
+    if (ev.data?.type === "booyaka:theme" && (ev.data.theme === "light" || ev.data.theme === "dark")) {
+      apply(ev.data.theme);
+    }
+  });
+}
+
+/** Wires mode tabs, keyboard shortcuts popover (?), and YAML copy button. */
+function initChrome(yamlText: string): void {
+  const ver = document.getElementById("ver-badge");
+  if (ver) ver.textContent = `v${VERSION}`;
+
+  const stagePanel = document.getElementById("stage-panel");
+  const yamlPanel = document.getElementById("yaml-panel");
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>(".mode-tab")];
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.tab;
+      for (const other of tabs) {
+        const active = other === tab;
+        other.classList.toggle("active", active);
+        other.setAttribute("aria-selected", String(active));
+      }
+      stagePanel?.classList.toggle("hidden", target !== "stage");
+      yamlPanel?.classList.toggle("hidden", target !== "yaml");
+    });
+  }
+
+  document.getElementById("copy-yaml-btn")?.addEventListener("click", async () => {
+    let ok = false;
+    if (window.isSecureContext && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(yamlText);
+        ok = true;
+      } catch {
+        // Fall through to execCommand on restricted origins.
+      }
+    }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = yamlText;
+      ta.readOnly = true;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      } finally {
+        ta.remove();
+      }
+    }
+    toast(ok ? "Card YAML copied to clipboard." : "Select the YAML text to copy it.");
+  });
+
+  const popover = document.getElementById("shortcuts-popover") as (HTMLElement & { togglePopover?: () => void; hidePopover?: () => void }) | null;
+  const toggleShortcuts = () => {
+    if (!popover) return;
+    if (typeof popover.togglePopover === "function") popover.togglePopover();
+    else popover.classList.toggle("open");
+  };
+  document.getElementById("shortcuts-btn")?.addEventListener("click", toggleShortcuts);
+  window.addEventListener("keydown", (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      toggleShortcuts();
+    } else if (e.key === "Escape" && popover?.classList.contains("open")) {
+      popover.classList.remove("open");
+    }
+  });
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -285,15 +420,36 @@ function start({ config, states, yaml }: DemoFile, slot: HTMLElement): void {
     draw();
   });
 
+  const mLights = document.getElementById("m-lights");
+  const mPins = document.getElementById("m-pins");
+  const mAmbient = document.getElementById("m-ambient");
+  const mRenders = document.getElementById("m-renders");
+  const mMode = document.getElementById("m-mode");
+
+  function updateMetrics(): void {
+    const lights = config.lights ?? [];
+    const onCount = lights.filter((l) => home.states[l.entity]?.state === "on").length;
+    if (mLights) mLights.textContent = `${onCount}/${lights.length}`;
+    if (mPins) mPins.textContent = String((config.pins ?? []).length);
+    if (mAmbient) {
+      const amb = config.ambient ? home.states[config.ambient.entity] : undefined;
+      mAmbient.textContent = amb ? (amb.state === "above_horizon" ? "Day" : amb.state === "below_horizon" ? "Night" : formatState(amb)) : "Off";
+    }
+    const t = card.telemetry;
+    if (mRenders && t) mRenders.textContent = String(t.renders);
+    if (mMode && t?.mode) mMode.textContent = t.mode;
+  }
+
   function draw(): void {
     render(Object.values(home.states).map((s) => row(home, s, iconOf(s))), panel);
+    updateMetrics();
     const stateObj = home.states[moreInfo];
     if (!stateObj) return;
     render(
       html`<header>
           ${badge(stateObj, iconOf(stateObj))}
           <h2 id="more-info-title">${stateObj.attributes.friendly_name}</h2>
-          <button class="close" aria-label="Close" @click=${() => dialog.close()}>×</button>
+          <button class="icon-btn" aria-label="Close" @click=${() => dialog.close()}>×</button>
         </header>
         <p class="state">${formatState(stateObj)}</p>
         <div class="controls">${controls(home, stateObj, true)}</div>
@@ -302,8 +458,11 @@ function start({ config, states, yaml }: DemoFile, slot: HTMLElement): void {
     );
   }
 
+  initTheme();
+  initChrome(yaml);
   card.setConfig(config);
   card.hass = home.hass;
+  card.addEventListener("roomtwin-render", () => updateMetrics());
   const openMoreInfo = (entityId: string) => {
     moreInfo = entityId;
     if (!home.states[moreInfo]) return toast(`${moreInfo} is not in this demo home`);
@@ -328,17 +487,18 @@ function start({ config, states, yaml }: DemoFile, slot: HTMLElement): void {
   });
   card.addEventListener("hass-notification", (e) => toast((e as CustomEvent<{ message: string }>).detail.message));
   dialog.addEventListener("close", () => (moreInfo = ""));
-  // A click on the dimmed page around the dialog lands on the dialog element itself, outside its box. Both ends
-  // of the click have to be out there, or selecting text in the dialog and letting go outside would close it.
-  const outside = (e: MouseEvent) => {
-    const box = dialog.getBoundingClientRect();
-    return e.target === dialog && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
-  };
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (e) => (pressedOutside = outside(e)));
-  dialog.addEventListener("click", (e) => {
-    if (pressedOutside && outside(e)) dialog.close();
-  });
+  // Fallback light-dismiss only for browsers without native <dialog closedby="any"> support.
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const outside = (e: MouseEvent) => {
+      const box = dialog.getBoundingClientRect();
+      return e.target === dialog && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+    };
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => (pressedOutside = outside(e)));
+    dialog.addEventListener("click", (e) => {
+      if (pressedOutside && outside(e)) dialog.close();
+    });
+  }
   document.getElementById("yaml")!.textContent = yaml;
   slot.replaceChildren(card);
   draw();

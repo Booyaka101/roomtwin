@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Upgraded `@sparkjsdev/spark` from `2.2.0` to `2.5.0` (Dec 25, 2026): native Niantic SPZ v4 (ZSTD multi-stream via `zrip`) and streaming `.spz` decode (`stream-spz`), native SOG v3 support, shared `SplatEditSdf` texture upload across multi-room portals and multi-light scenes, fixed on-demand paged LoD rendering, SH color precision fixes, and `trimAccumulators()` VRAM cleanup on portal eviction.
+- Added zero-dependency SPZ header validation (`inspectSpzHeader` in `src/scene.ts`) to distinguish GZip v2/v3 captures, plaintext 32-byte `NGSP` v4+ headers, HTML proxy/404 responses, and truncated buffers with actionable `SplatLoadError` messages.
+- Added `sort_precision` (`16 | 32`, default `32`) for faster float16 CPU depth sorting on low-power Home Assistant wall tablets, exposed in YAML, Home Assistant's visual card form, and the live editor.
+- Added Home Assistant Sections view `rows` / `min_rows` sizing in `getGridOptions()`, clickable doorway portal buttons in the bottom toolbar when `portals` are configured, and live editor tactile switches for `lights[].occlude`, `occlude_pins`, and `sort_precision`.
+- Updated `tools/capture/ply-to-spz.mjs` with optional `--version 2|3` SPZ encoder selection.
+- Refreshed the card, live editor, and live demo (`demo/index.html`, `demo/demo.ts`) with the Booyaka Instrument design system (Warm Stone Light and Matte Carbon Dark modes with `localStorage["booyaka:theme"]` persistence, Signal Terracotta accent, 46px Top Instrument Bar, inline hairline Metric Ledger, tactile `.sw-control` switches, disciplined 4px/6px geometry, zero glassmorphism/gradients, and `?` keyboard shortcuts popover).
+
 ## 0.4.0
 
 - Step-1 baked light-occlusion visibility probes (`src/lights.ts`): deterministic Fibonacci-sphere directional ray visibility baking (`bakeLightOcclusionProbe`, `fitOcclusionEllipsoid`, `evaluateProbeVisibility`), opt-in `occlude: true` runtime baking and pre-baked `occlusion_probe` support using native WebGL2 Spark `SplatEditSdfType.ELLIPSOID` volumes and conservative capsule radii so lights stop at walls without WebGPU relighting.

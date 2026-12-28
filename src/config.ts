@@ -82,6 +82,8 @@ export interface RoomTwinConfig {
   aspect_ratio?: string | number;
   lod: boolean;
   lod_scale: number;
+  /** Spark CPU sort precision: 32 (default) or 16 (faster float16 sorting for low-power tablets). */
+  sort_precision?: 16 | 32;
   /** Dim pins that are behind walls from the camera's point of view. */
   occlude_pins: boolean;
   camera?: CameraView;
@@ -120,7 +122,7 @@ export const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 export const ICON = /^[\w-]+:[\w-]+$/;
 
 const TOP_KEYS = [
-  "type", "splat", "up", "floor", "ceiling_cut", "aspect_ratio", "lod", "lod_scale", "occlude_pins", "camera", "ambient", "views", "portals", "lights", "pins",
+  "type", "splat", "up", "floor", "ceiling_cut", "aspect_ratio", "lod", "lod_scale", "sort_precision", "occlude_pins", "camera", "ambient", "views", "portals", "lights", "pins",
   ...PASSTHROUGH,
 ];
 const PIN_KEYS = ["entity", "anchor", "name", "icon", "tap_action", "hold_action", "double_tap_action"];
@@ -513,6 +515,9 @@ export function parseConfig(raw: unknown): RoomTwinConfig {
   if (!unset(raw.lod) && typeof raw.lod !== "boolean") {
     throw new ConfigError(`lod must be true or false, got ${describe(raw.lod)}`);
   }
+  if (!unset(raw.sort_precision) && raw.sort_precision !== 16 && raw.sort_precision !== 32) {
+    throw new ConfigError(`sort_precision must be 16 or 32, got ${describe(raw.sort_precision)}`);
+  }
   if (!unset(raw.occlude_pins) && typeof raw.occlude_pins !== "boolean") {
     throw new ConfigError(`occlude_pins must be true or false, got ${describe(raw.occlude_pins)}`);
   }
@@ -524,6 +529,7 @@ export function parseConfig(raw: unknown): RoomTwinConfig {
     floor: number(raw.floor, "floor", { fallback: 0 }),
     lod: raw.lod !== false,
     lod_scale: number(raw.lod_scale, "lod_scale", { min: 0.1, max: 8, fallback: 1 }),
+    ...(raw.sort_precision === 16 || raw.sort_precision === 32 ? { sort_precision: raw.sort_precision } : {}),
     occlude_pins: raw.occlude_pins === true,
     lights: list(raw.lights, "lights").map(light),
     pins: list(raw.pins, "pins").map(pin),

@@ -2,12 +2,12 @@
   "title": "RoomTwin",
   "repo_slug": "roomtwin",
   "category": "HOME ASSISTANT / 3D",
-  "meta_right": "v0.4.0 · TS · MIT",
+  "meta_right": "v0.5.0 · TS · MIT",
   "tagline": "Home Assistant card that shows a 3D Gaussian splat of your room with live lights and sensors pinned in place.",
   "schematic": "web",
   "status": "ok",
   "metrics": [
-    ["RELEASE", "v0.4.0"],
+    ["RELEASE", "v0.5.0"],
     ["MIN HA", "2024.11+"],
     ["FORMATS", "6 splat types"],
     ["TESTS", "230 passing"]
@@ -15,7 +15,7 @@
   "buttons": [
     {"label": "LIVE DEMO", "primary": true},
     {"label": "QUICK START"},
-    {"label": "RELEASE v0.4.0"}
+    {"label": "RELEASE v0.5.0"}
   ],
   "pipeline": [
     {"title": "CAPTURE", "lines": ["Scaniverse or Brush", "Export .spz or .ply"]},

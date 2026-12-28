@@ -79,6 +79,9 @@ test("inspectSpzHeader recognizes gzip v2/v3, NGSP v4+, HTML error pages, and ma
   expect(() => inspectSpzHeader(html, "/local/room.spz")).toThrow(SplatLoadError);
   expect(() => inspectSpzHeader(html, "/local/room.spz")).toThrow(/HTML instead of an \.spz/);
 
+  const bomHtml = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("  <html>404</html>")]);
+  expect(() => inspectSpzHeader(bomHtml, "/local/room.spz")).toThrow(/HTML instead of an \.spz/);
+
   expect(() => inspectSpzHeader(new Uint8Array(4), "/local/room.spz")).toThrow(/too short/);
   expect(() => inspectSpzHeader(new Uint8Array(16), "/local/room.spz")).toThrow(/unrecognized \.spz header/);
 });

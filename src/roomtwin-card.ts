@@ -59,6 +59,7 @@ export class RoomTwinCard extends LitElement {
     _selected: { state: true },
     _defer: { state: true },
     _activeView: { state: true },
+    _activePortal: { state: true },
   };
 
   /** Set by HA in dashboard edit mode and in the card editor, where HA owns the config being edited. */
@@ -84,6 +85,7 @@ export class RoomTwinCard extends LitElement {
   private _selected: Selected | null = null;
   // Currently active viewpoint pill: "default" for the card's camera, preset index, or null after manual orbit.
   private _activeView: "default" | number | null = "default";
+  private _activePortal: string | null = null;
   private lastApplied?: RoomTwinConfig;
   private hintTimer?: ReturnType<typeof setTimeout>;
 
@@ -343,6 +345,8 @@ export class RoomTwinCard extends LitElement {
     this.scene = undefined;
     this.pinPointer = undefined;
     this.loadedKey = "";
+    this.loadMode = "";
+    this._activePortal = null;
     this.lastApplied = undefined;
     this._status = { kind: "loading", progress: 0 };
   }
@@ -408,6 +412,7 @@ export class RoomTwinCard extends LitElement {
       scene.onContextLost = () => this.onContextLost(config);
       scene.onUserMove = () => {
         if (this._activeView !== null) this._activeView = null;
+        if (this._activePortal !== null) this._activePortal = null;
       };
       scene.resize(host.clientWidth, host.clientHeight);
       this.updateActive();
@@ -691,6 +696,7 @@ export class RoomTwinCard extends LitElement {
     if (!config || !this.scene) return;
     const target = resolveViewTarget(config, selection);
     this._activeView = selection;
+    this._activePortal = null;
     this.scene.setCeilingCut(target.ceiling_cut, true);
     this.scene.setView(target.camera, "glide");
   }
@@ -703,9 +709,16 @@ export class RoomTwinCard extends LitElement {
     const portal = this.scene?.enterPortal(id);
     if (!portal || !this.scene) return;
     this._activeView = null;
+    this._activePortal = portal.id;
     if (portal.camera) {
       this.scene.setView(portal.camera, "glide");
+    } else {
+      const current = this.scene.currentView();
+      this.scene.setView({ position: current.position, target: portal.anchor }, "glide");
     }
+    this._hint = `Entering ${portal.name}`;
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => (this._hint = ""), 1800);
   }
 
   private onStageKey(e: KeyboardEvent): void {
@@ -840,7 +853,8 @@ export class RoomTwinCard extends LitElement {
       ${hasPortals
         ? html`<span class="views-sep" aria-hidden="true"></span>${config.portals!.map(
             (portal) => html`<button
-              class="view portal"
+              class=${this._activePortal === portal.id ? "view portal active" : "view portal"}
+              aria-pressed=${String(this._activePortal === portal.id)}
               title=${`Step into ${portal.name}`}
               @click=${() => this.enterPortal(portal.id)}
             >

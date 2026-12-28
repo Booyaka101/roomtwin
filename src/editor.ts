@@ -244,6 +244,19 @@ function yamlOf(config: RoomTwinConfig): string {
   return yaml;
 }
 
+/** Applies a light patch and clears any stale baked occlusion_probe when geometry (anchor, end, radius) changed. */
+export function patchLightBinding(binding: LightBinding, patch: Partial<LightBinding>): LightBinding {
+  const geometryChanged =
+    ("anchor" in patch && patch.anchor !== binding.anchor) ||
+    ("end" in patch && patch.end !== binding.end) ||
+    ("radius" in patch && patch.radius !== binding.radius);
+  const next: LightBinding = { ...binding, ...patch };
+  if (geometryChanged && !("occlusion_probe" in patch)) {
+    delete next.occlusion_probe;
+  }
+  return next;
+}
+
 export const LIGHT_DOMAINS = new Set(["light", "switch"]);
 
 export type Selected = Pick<BindingRef, "kind" | "index">;
@@ -517,7 +530,7 @@ export class RoomTwinEditor extends LitElement {
 
   private withBinding(kind: "light" | "pin", index: number, patch: Partial<LightBinding & PinBinding>): RoomTwinConfig {
     if (kind === "light") {
-      return { ...this.config, lights: this.config.lights.map((b, i) => (i === index ? { ...b, ...patch } : b)) };
+      return { ...this.config, lights: this.config.lights.map((b, i) => (i === index ? patchLightBinding(b, patch) : b)) };
     }
     return { ...this.config, pins: this.config.pins.map((b, i) => (i === index ? { ...b, ...patch } : b)) };
   }

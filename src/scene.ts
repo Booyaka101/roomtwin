@@ -42,7 +42,8 @@ export function inspectSpzHeader(bytes: Uint8Array, url: string): SpzHeaderInfo 
   if (bytes.length < SPZ_MIN_BYTES) {
     throw new SplatLoadError(`Could not read ${url}: file is too short (${bytes.length} bytes) to be a valid .spz capture.`);
   }
-  const head = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 64))).trimStart().toLowerCase();
+  const start = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  const head = new TextDecoder("latin1").decode(bytes.subarray(start, Math.min(bytes.length, start + 64))).trimStart().toLowerCase();
   if (head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<head") || head.startsWith("<?xml")) {
     throw new SplatLoadError(
       `Could not read ${url}: the server returned HTML instead of an .spz capture. Check the file path under /config/www/ and Home Assistant authentication.`,
@@ -465,19 +466,27 @@ async function streamResponseToSplatMesh(
     const progressStream = response.body.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
+          received += chunk.length;
+          if (total > 0) onProgress(Math.min(1, received / total));
           if (!inspected && inspectPrefix) {
             const merged = new Uint8Array(prefix.length + chunk.length);
             merged.set(prefix, 0);
             merged.set(chunk, prefix.length);
             prefix = merged;
-            if (prefix.length >= 64 && !runInspect(prefix, controller)) return;
+            if (prefix.length < 64) return;
+            if (!runInspect(prefix, controller)) return;
+            controller.enqueue(prefix);
+            prefix = new Uint8Array(0);
+            return;
           }
-          received += chunk.length;
-          if (total > 0) onProgress(Math.min(1, received / total));
           controller.enqueue(chunk);
         },
         flush(controller) {
-          runInspect(prefix, controller);
+          if (!inspected && inspectPrefix) {
+            if (!runInspect(prefix, controller)) return;
+            if (prefix.length > 0) controller.enqueue(prefix);
+            prefix = new Uint8Array(0);
+          }
         },
       }),
     );
@@ -700,7 +709,7 @@ export class RoomScene {
         },
         onDetach: (_portal, mesh) => {
           this.root.remove(mesh);
-          this.spark.trimAccumulators();
+          if (!this.disposed) this.spark.trimAccumulators?.();
           this.requestRender();
         },
         onChange: () => this.requestRender(),

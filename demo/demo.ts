@@ -254,6 +254,7 @@ function row(home: SimHome, stateObj: HassEntity, icon: string) {
 /** Syncs Warm Stone Light / Matte Carbon Dark with localStorage["booyaka:theme"], <meta name="color-scheme">, and same-origin iframes. */
 function initTheme(): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const btn = document.getElementById("theme-btn");
   const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
   const resolved = (): "light" | "dark" => {
@@ -270,6 +271,7 @@ function initTheme(): void {
       if (meta) meta.content = "light dark";
     }
     const active = resolved();
+    if (themeColor) themeColor.content = active === "dark" ? "#111110" : "#f6f5f0";
     if (btn) {
       btn.textContent = active === "dark" ? "☀" : "☾";
       btn.title = active === "dark" ? "Switch to Warm Stone Light" : "Switch to Matte Carbon Dark";
@@ -322,12 +324,32 @@ function initChrome(yamlText: string): void {
   }
 
   document.getElementById("copy-yaml-btn")?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(yamlText);
-      toast("Card YAML copied to clipboard.");
-    } catch {
-      toast("Select the YAML text to copy it.");
+    let ok = false;
+    if (window.isSecureContext && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(yamlText);
+        ok = true;
+      } catch {
+        // Fall through to execCommand on restricted origins.
+      }
     }
+    if (!ok) {
+      const ta = document.createElement("textarea");
+      ta.value = yamlText;
+      ta.readOnly = true;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      } finally {
+        ta.remove();
+      }
+    }
+    toast(ok ? "Card YAML copied to clipboard." : "Select the YAML text to copy it.");
   });
 
   const popover = document.getElementById("shortcuts-popover") as (HTMLElement & { togglePopover?: () => void; hidePopover?: () => void }) | null;

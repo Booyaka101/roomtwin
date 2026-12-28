@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { parseConfig, type RoomTwinConfig, type Vec3 } from "../src/config";
-import { CollinearError, floorFromPoints, followSelection, followViewSelection, patchViewAngle, roomRanges, toCardConfig, toYaml } from "../src/editor";
+import { CollinearError, floorFromPoints, followSelection, followViewSelection, patchLightBinding, patchViewAngle, roomRanges, toCardConfig, toYaml } from "../src/editor";
 
 describe("floorFromPoints", () => {
   test("a level floor gives +Y up and its height", () => {
@@ -304,5 +304,21 @@ test("toCardConfig emits sort_precision only for 16-bit tablet mode and preserve
 
   const card16 = toCardConfig({ ...base, sort_precision: 16 });
   expect(card16.sort_precision).toBe(16);
+});
+
+test("patchLightBinding clears stale occlusion_probe when geometry changes and keeps it for non-geometry edits", () => {
+  const probe = {
+    directions: [[1, 0, 0] as Vec3],
+    distances: [1.5],
+    visibility: [0.75],
+    mean_visibility: 0.75,
+    effective_radius: 1.5,
+  };
+  const light = { entity: "light.lamp", anchor: [1, 2, 3] as Vec3, radius: 2, soft_edge: 0.5, off_dim: 0.45, occlude: true, occlusion_probe: probe };
+  expect(patchLightBinding(light, { name: "Desk" }).occlusion_probe).toBe(probe);
+  expect(patchLightBinding(light, { off_dim: 0.3 }).occlusion_probe).toBe(probe);
+  expect(patchLightBinding(light, { anchor: [2, 2, 3] }).occlusion_probe).toBeUndefined();
+  expect(patchLightBinding(light, { radius: 3 }).occlusion_probe).toBeUndefined();
+  expect(patchLightBinding(light, { end: [4, 2, 3] }).occlusion_probe).toBeUndefined();
 });
 

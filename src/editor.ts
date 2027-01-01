@@ -476,8 +476,8 @@ export class RoomTwinEditor extends LitElement {
     } else if ((e.key === "Delete" || e.key === "Backspace") && (this._selected || this._selectedView !== null || this._selectedPortal !== null) && !typing) {
       e.preventDefault();
       if (this._selected) this.removeSelected();
-      else if (this._selectedView !== null) this.removeSelectedView();
-      else this.removeSelectedPortal();
+      else if (this._selectedView !== null) this.removeListEntry("views", this._selectedView);
+      else this.removeListEntry("portals", this._selectedPortal);
     }
   };
 
@@ -711,14 +711,22 @@ export class RoomTwinEditor extends LitElement {
     else this.commit({ ...this.config, pins: this.config.pins.filter((_, i) => i !== index) });
   }
 
-  private selectView(index: number): void {
+  private selectListEntry(kind: "view" | "portal", index: number): void {
     this.clearTask();
-    this._selectedView = index;
+    if (kind === "view") this._selectedView = index;
+    else this._selectedPortal = index;
+  }
+
+  private removeListEntry(key: "views" | "portals", index: number | null): void {
+    const list = this.config[key];
+    if (index === null || !list) return;
+    const next = list.filter((_, i) => i !== index);
+    this.endTask();
+    this.commit({ ...this.config, [key]: next.length ? next : undefined });
   }
 
   private selectedViewPreset(): CameraPreset | undefined {
-    if (this._selectedView === null) return undefined;
-    return this.config.views?.[this._selectedView];
+    return this._selectedView !== null ? this.config.views?.[this._selectedView] : undefined;
   }
 
   private withView(index: number, patch: Partial<CameraPreset>): RoomTwinConfig {
@@ -760,14 +768,6 @@ export class RoomTwinEditor extends LitElement {
     this.commit({ ...this.config, views });
   }
 
-  private removeSelectedView(): void {
-    if (this._selectedView === null || !this.config.views) return;
-    const index = this._selectedView;
-    const next = this.config.views.filter((_, i) => i !== index);
-    this.endTask();
-    this.commit({ ...this.config, views: next.length ? next : undefined });
-  }
-
   private previewSelectedView(): void {
     if (this._selectedView === null) return;
     this.dispatchEvent(new CustomEvent<number>("preview-view", { detail: this._selectedView }));
@@ -779,14 +779,8 @@ export class RoomTwinEditor extends LitElement {
     this.refocus = "task";
   }
 
-  private selectPortal(index: number): void {
-    this.clearTask();
-    this._selectedPortal = index;
-  }
-
   private selectedPortal(): RoomPortal | undefined {
-    if (this._selectedPortal === null) return undefined;
-    return this.config.portals?.[this._selectedPortal];
+    return this._selectedPortal !== null ? this.config.portals?.[this._selectedPortal] : undefined;
   }
 
   private withPortal(index: number, patch: Partial<RoomPortal>): RoomTwinConfig {
@@ -804,14 +798,6 @@ export class RoomTwinEditor extends LitElement {
     if (this._selectedPortal === null || !this.config.portals) return;
     this.commit(this.withPortal(this._selectedPortal, { camera: undefined }));
     this._message = "Cleared portal camera. Clicking this portal glides toward the doorway.";
-  }
-
-  private removeSelectedPortal(): void {
-    if (this._selectedPortal === null || !this.config.portals) return;
-    const index = this._selectedPortal;
-    const next = this.config.portals.filter((_, i) => i !== index);
-    this.endTask();
-    this.commit({ ...this.config, portals: next.length ? next : undefined });
   }
 
   private onRebakeProbes(): void {
@@ -1219,7 +1205,7 @@ export class RoomTwinEditor extends LitElement {
           <button ?disabled=${idx === 0} @click=${() => this.moveSelectedView(-1)}>Move left</button>
           <button ?disabled=${idx >= views.length - 1} @click=${() => this.moveSelectedView(1)}>Move right</button>
           <button @click=${this.endTask}>Done</button>
-          <button class="danger" @click=${this.removeSelectedView}>Remove</button>
+          <button class="danger" @click=${() => this.removeListEntry("views", this._selectedView)}>Remove</button>
         </div>`;
     }
     const portal = this.selectedPortal();
@@ -1227,7 +1213,7 @@ export class RoomTwinEditor extends LitElement {
       const idx = this._selectedPortal;
       const typedName = this._portalTyping?.index === idx && this._portalTyping.key === "name" ? this._portalTyping.value : undefined;
       const typedSplat = this._portalTyping?.index === idx && this._portalTyping.key === "splat" ? this._portalTyping.value : undefined;
-      return html`<p><strong>Portal: ${portal.name}</strong> at [${portal.anchor.join(", ")}]. Tap the room to move the doorway.</p>
+      return html`<p><strong>Portal: ${portal.name}</strong> at [${portal.anchor.join(", ")}]. Tap the room to move the doorway. ${portal.camera ? "Custom camera saved." : "Uses automatic doorway glide."}</p>
         <label class="slider"
           ><span>Name</span
           ><input
@@ -1285,8 +1271,13 @@ export class RoomTwinEditor extends LitElement {
                 this._message = "Prefetch distance must be at least 0.1.";
                 return;
               }
-              this._message = "";
-              this.commit(this.withPortal(idx, { prefetch_distance: val }));
+              const nextConfig = this.withPortal(idx, { prefetch_distance: val });
+              const adjusted = nextConfig.portals?.[idx];
+              this._message =
+                adjusted && adjusted.unload_distance > portal.unload_distance
+                  ? `Unload distance adjusted to ${adjusted.unload_distance} m to stay at least prefetch distance.`
+                  : "";
+              this.commit(nextConfig);
             }}
           />
           <output>m</output>
@@ -1314,7 +1305,7 @@ export class RoomTwinEditor extends LitElement {
           <button @click=${this.saveSelectedPortalCamera}>Save current camera</button>
           ${portal.camera ? html`<button @click=${this.clearSelectedPortalCamera}>Clear camera</button>` : nothing}
           <button @click=${this.endTask}>Done</button>
-          <button class="danger" @click=${this.removeSelectedPortal}>Remove</button>
+          <button class="danger" @click=${() => this.removeListEntry("portals", this._selectedPortal)}>Remove</button>
         </div>`;
     }
     const binding = this.selectedBinding();
@@ -1414,7 +1405,7 @@ export class RoomTwinEditor extends LitElement {
                 (v, i) => html`<button
                   class=${this._selectedView === i ? "chip selected" : "chip"}
                   aria-pressed=${String(this._selectedView === i)}
-                  @click=${() => this.selectView(i)}
+                  @click=${() => this.selectListEntry("view", i)}
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_CAMERA}></path></svg>
                   ${v.name}
@@ -1516,7 +1507,7 @@ export class RoomTwinEditor extends LitElement {
                 (p, i) => html`<button
                   class=${this._selectedPortal === i ? "chip selected" : "chip"}
                   aria-pressed=${String(this._selectedPortal === i)}
-                  @click=${() => this.selectPortal(i)}
+                  @click=${() => this.selectListEntry("portal", i)}
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_DOOR}></path></svg>
                   ${p.name}

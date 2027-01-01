@@ -415,8 +415,8 @@ export class LightRig {
 
   /**
    * Bakes Step-1 directional visibility probes for lights with `occlude: true` (or all lights when
-   * `options.force` is true) using `raycast`, and updates their WebGL2 SDF volumes immediately.
-   * Returns the number of probes baked.
+   * `options.force` is true without `options.onlyOccluded`) using `raycast`, and updates their WebGL2
+   * SDF volumes immediately. Returns the number of probes baked.
    */
   bakeProbes(raycast: VisibilityRaycast, options: ProbeBakeOptions = {}): number {
     let baked = 0;

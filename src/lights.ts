@@ -17,6 +17,8 @@ export interface ProbeBakeOptions {
   wallBias?: number;
   /** Re-bake even lights that already carry a baked probe or have occlude unset. */
   force?: boolean;
+  /** Restrict baking to lights with `occlude: true` (useful when re-baking with `force: true`). */
+  onlyOccluded?: boolean;
 }
 
 export const DEFAULT_PROBE_SAMPLES = 24;
@@ -148,6 +150,16 @@ export function fibonacciDirections(count: number): Vec3[] {
     dirs.push([round4(Math.cos(theta) * radial), round4(y), round4(Math.sin(theta) * radial)]);
   }
   return dirs;
+}
+
+/** Returns the occlusion probe origin: capsule midpoint when `end` is set, otherwise `anchor`. */
+export function probeOrigin(binding: Pick<LightBinding, "anchor" | "end">): Vec3 {
+  if (!binding.end) return binding.anchor;
+  return [
+    (binding.anchor[0] + binding.end[0]) / 2,
+    (binding.anchor[1] + binding.end[1]) / 2,
+    (binding.anchor[2] + binding.end[2]) / 2,
+  ];
 }
 
 /**
@@ -408,17 +420,12 @@ export class LightRig {
    */
   bakeProbes(raycast: VisibilityRaycast, options: ProbeBakeOptions = {}): number {
     let baked = 0;
+    const skipUnoccluded = options.onlyOccluded ?? !options.force;
     for (let i = 0; i < this.bindings.length; i++) {
       const binding = this.bindings[i];
-      if (!options.force && (!binding.occlude || this.probes[i])) continue;
-      const origin: Vec3 = binding.end
-        ? [
-            (binding.anchor[0] + binding.end[0]) / 2,
-            (binding.anchor[1] + binding.end[1]) / 2,
-            (binding.anchor[2] + binding.end[2]) / 2,
-          ]
-        : binding.anchor;
-      this.probes[i] = bakeLightOcclusionProbe(origin, binding.radius, raycast, options);
+      if (skipUnoccluded && !binding.occlude) continue;
+      if (!options.force && this.probes[i]) continue;
+      this.probes[i] = bakeLightOcclusionProbe(probeOrigin(binding), binding.radius, raycast, options);
       this.configureShape(i);
       baked++;
     }
@@ -435,7 +442,7 @@ export class LightRig {
     const binding = this.bindings[index];
     const probe = this.probes[index];
     if (!binding || !probe) return 1;
-    return evaluateProbeVisibility(probe, binding.anchor, point, binding.radius);
+    return evaluateProbeVisibility(probe, probeOrigin(binding), point, binding.radius);
   }
 
   /** Recolours ambient and every light from `states`. Returns true if any colour changed. */

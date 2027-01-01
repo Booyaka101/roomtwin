@@ -1,7 +1,21 @@
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { parseConfig, type RoomTwinConfig, type Vec3 } from "../src/config";
-import { CollinearError, floorFromPoints, followSelection, followViewSelection, patchLightBinding, patchViewAngle, roomRanges, toCardConfig, toYaml } from "../src/editor";
+import {
+  CollinearError,
+  createPortalDraft,
+  floorFromPoints,
+  followPortalSelection,
+  followSelection,
+  followViewSelection,
+  nextPortalId,
+  patchLightBinding,
+  patchPortal,
+  patchViewAngle,
+  roomRanges,
+  toCardConfig,
+  toYaml,
+} from "../src/editor";
 
 describe("floorFromPoints", () => {
   test("a level floor gives +Y up and its height", () => {
@@ -320,5 +334,64 @@ test("patchLightBinding clears stale occlusion_probe when geometry changes and k
   expect(patchLightBinding(light, { anchor: [2, 2, 3] }).occlusion_probe).toBeUndefined();
   expect(patchLightBinding(light, { radius: 3 }).occlusion_probe).toBeUndefined();
   expect(patchLightBinding(light, { end: [4, 2, 3] }).occlusion_probe).toBeUndefined();
+});
+
+describe("portal editor helpers", () => {
+  test("nextPortalId and createPortalDraft produce unique valid configs that round-trip YAML", () => {
+    expect(nextPortalId([])).toBe("portal-1");
+    expect(nextPortalId([], "Kitchen Door")).toBe("kitchen-door");
+    const first = createPortalDraft([1, 1.2, 2], []);
+    expect(first).toMatchObject({
+      id: "portal-1",
+      name: "Portal 1",
+      splat: "/local/roomtwin/portal-1.spz",
+      anchor: [1, 1.2, 2],
+      prefetch_distance: 4,
+      unload_distance: 8,
+    });
+    const second = createPortalDraft([3, 1.2, 0], [first]);
+    expect(second.id).toBe("portal-2");
+    expect(nextPortalId([first, second], "portal-1")).toBe("portal-1-1");
+
+    const config = parseConfig({ splat: "/local/roomtwin/living.spz", portals: [first, second] });
+    expect(parseConfig(parse(toYaml(config)))).toEqual(config);
+  });
+
+  test("patchPortal enforces unload_distance >= prefetch_distance >= 0.1 and updates camera", () => {
+    const initial = [createPortalDraft([1, 1, 1], [])];
+    const raised = patchPortal(initial, 0, { prefetch_distance: 10 });
+    expect(raised[0].prefetch_distance).toBe(10);
+    expect(raised[0].unload_distance).toBe(10);
+
+    const lowered = patchPortal(raised, 0, { unload_distance: 5 });
+    expect(lowered[0].unload_distance).toBe(10);
+
+    const tiny = patchPortal(initial, 0, { prefetch_distance: 0.01 });
+    expect(tiny[0].prefetch_distance).toBe(0.1);
+
+    const withCam = patchPortal(initial, 0, { camera: { position: [2, 1.5, 2], target: [2, 1, 0] } });
+    expect(withCam[0].camera).toEqual({ position: [2, 1.5, 2], target: [2, 1, 0] });
+    const cleared = patchPortal(withCam, 0, { camera: undefined });
+    expect(cleared[0].camera).toBeUndefined();
+  });
+
+  test("followPortalSelection tracks identity across undo/redo of creation, edits, and deletion", () => {
+    const p1 = createPortalDraft([1, 0, 0], []);
+    const p2 = createPortalDraft([2, 0, 0], [p1]);
+    const base = parseConfig({ splat: "/local/room.spz", portals: [p1, p2] });
+    const [bp1, bp2] = base.portals!;
+
+    // Undoing portal 0 removal moves selection for portal 2 back from 0 to 1.
+    const removedFirst: RoomTwinConfig = { ...base, portals: [bp2] };
+    expect(followPortalSelection(0, removedFirst, base)).toBe(1);
+
+    // Undoing portal creation clears selection when portals becomes undefined.
+    const created: RoomTwinConfig = { ...base, portals: [bp1] };
+    expect(followPortalSelection(0, created, { ...base, portals: undefined })).toBeNull();
+
+    // Undoing an in-place edit keeps the slot.
+    const renamed: RoomTwinConfig = { ...base, portals: [{ ...bp1, name: "Hall" }, bp2] };
+    expect(followPortalSelection(0, renamed, base)).toBe(0);
+  });
 });
 

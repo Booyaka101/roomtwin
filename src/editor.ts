@@ -5,15 +5,20 @@ import {
   ENTITY_ID,
   ICON,
   LIGHT_DEFAULTS,
+  MAX_PORTALS,
   MAX_VIEWS,
+  PORTAL_DEFAULTS,
+  SPLAT_EXTENSIONS,
   bindingRefs,
   floorPlaneFromPoints,
+  splatExtension,
   type AmbientConfig,
   type BindingRef,
   type CameraPreset,
   type CameraView,
   type LightBinding,
   type PinBinding,
+  type RoomPortal,
   type RoomTwinConfig,
   type Vec3,
 } from "./config";
@@ -28,6 +33,7 @@ const MDI_MAP_MARKER =
   "M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z";
 const MDI_CAMERA =
   "M4,4H7L9,2H15L17,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9Z";
+const MDI_DOOR = "M8,3C6.89,3 6,3.89 6,5V21H18V5C18,3.89 17.11,3 16,3H8M8,5H16V19H8V5M13,11V13H15V11H13Z";
 
 export function round(n: number, places = 4): number {
   const f = 10 ** places;
@@ -286,17 +292,69 @@ export function patchViewAngle(views: CameraPreset[], index: number, view: Camer
   return views.map((preset, i) => (i === index ? { ...preset, position: view.position, target: view.target } : preset));
 }
 
-/** Keeps a selected camera preset aligned across undo/redo when views are added, reordered, or edited. */
-export function followViewSelection(selected: number | null, before: RoomTwinConfig, after: RoomTwinConfig): number | null {
+/** Keeps a selected item index aligned across undo/redo when a list is added to, reordered, or edited. */
+export function followIndexSelection<T>(
+  selected: number | null,
+  before: readonly T[] | undefined,
+  after: readonly T[] | undefined,
+): number | null {
   if (selected === null) return null;
-  const list = before.views ?? [];
-  const next = after.views ?? [];
+  const list = before ?? [];
+  const next = after ?? [];
   const was = list[selected];
   if (!was) return null;
   const moved = next.indexOf(was);
   if (moved >= 0) return moved;
   const landed = next[selected];
   return landed && !list.includes(landed) ? selected : null;
+}
+
+/** Keeps a selected camera preset aligned across undo/redo when views are added, reordered, or edited. */
+export function followViewSelection(selected: number | null, before: RoomTwinConfig, after: RoomTwinConfig): number | null {
+  return followIndexSelection(selected, before.views, after.views);
+}
+
+/** Keeps a selected portal aligned across undo/redo when portals are added, reordered, or edited. */
+export function followPortalSelection(selected: number | null, before: RoomTwinConfig, after: RoomTwinConfig): number | null {
+  return followIndexSelection(selected, before.portals, after.portals);
+}
+
+/** Generates a unique portal id not yet present in `existing`. */
+export function nextPortalId(existing: readonly RoomPortal[], preferred?: string): string {
+  const taken = new Set(existing.map((p) => p.id));
+  const slug = (preferred ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const base = slug || "portal";
+  if (slug && !taken.has(base)) return base;
+  let n = 1;
+  while (taken.has(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}
+
+/** Builds a valid default portal config anchored at a tapped doorway point. */
+export function createPortalDraft(anchor: Vec3, existing: readonly RoomPortal[]): RoomPortal {
+  const id = nextPortalId(existing);
+  return {
+    id,
+    name: `Portal ${existing.length + 1}`,
+    splat: `/local/roomtwin/${id}.spz`,
+    anchor,
+    prefetch_distance: PORTAL_DEFAULTS.prefetch_distance,
+    unload_distance: PORTAL_DEFAULTS.unload_distance,
+  };
+}
+
+/** Patches a portal entry while preserving `unload_distance >= prefetch_distance >= 0.1`. */
+export function patchPortal(portals: RoomPortal[], index: number, patch: Partial<RoomPortal>): RoomPortal[] {
+  return portals.map((portal, i) => {
+    if (i !== index) return portal;
+    const next: RoomPortal = { ...portal, ...patch };
+    next.prefetch_distance = Math.max(0.1, round(next.prefetch_distance, 3));
+    next.unload_distance = Math.max(next.prefetch_distance, round(next.unload_distance, 3));
+    return next;
+  });
 }
 
 export interface HelperDetail {
@@ -319,9 +377,12 @@ export class RoomTwinEditor extends LitElement {
     getView: { attribute: false },
     getRoomHeight: { attribute: false },
     getCeilingCut: { attribute: false },
+    rebakeProbes: { attribute: false },
     save: { attribute: false },
     _selected: { state: true },
     _selectedView: { state: true },
+    _selectedPortal: { state: true },
+    _placingPortal: { state: true },
     _pending: { state: true },
     _floorPoints: { state: true },
     _stretching: { state: true },
@@ -334,6 +395,7 @@ export class RoomTwinEditor extends LitElement {
     _future: { state: true },
     _typing: { state: true },
     _viewTyping: { state: true },
+    _portalTyping: { state: true },
     _ambientTyping: { state: true },
   };
 
@@ -346,8 +408,12 @@ export class RoomTwinEditor extends LitElement {
   getRoomHeight!: () => number;
   /** Currently active ceiling cut in the live scene (from either the card or an active view preset). */
   getCeilingCut?: () => number | undefined;
+  /** Re-bakes directional visibility probes for all lights with `occlude: true`. */
+  rebakeProbes?: () => number;
   private _selected: Selected | null = null;
   private _selectedView: number | null = null;
+  private _selectedPortal: number | null = null;
+  private _placingPortal = false;
   private _pending: Vec3 | null = null;
   private _floorPoints: Vec3[] | null = null;
   // While setting a capsule light's far end with a stage tap.
@@ -364,6 +430,7 @@ export class RoomTwinEditor extends LitElement {
   /** Text as typed, so a live update can't strip a trailing space or an icon name that isn't finished. */
   private _typing: { for: Selected; key: "name" | "icon"; value: string } | null = null;
   private _viewTyping: { index: number; key: "name" | "icon"; value: string } | null = null;
+  private _portalTyping: { index: number; key: "name" | "splat"; value: string } | null = null;
   private _ambientTyping: string | null = null;
   // A slider drag is one step to undo, not one per pixel.
   private dragging = "";
@@ -392,7 +459,7 @@ export class RoomTwinEditor extends LitElement {
     const command = e.ctrlKey || e.metaKey;
     // Layouts without Latin letters, like Cyrillic, still mean Ctrl+Z by the key where Z would be.
     const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace(/^Key/, "").toLowerCase();
-    if (e.key === "Escape" && (this._selected || this._selectedView !== null || this._pending || this._floorPoints || this._stretching)) {
+    if (e.key === "Escape" && (this._selected || this._selectedView !== null || this._selectedPortal !== null || this._placingPortal || this._pending || this._floorPoints || this._stretching)) {
       e.preventDefault();
       e.stopPropagation();
       this.endTask();
@@ -406,10 +473,11 @@ export class RoomTwinEditor extends LitElement {
     } else if (command && letter === "z") {
       e.preventDefault();
       this.undo();
-    } else if ((e.key === "Delete" || e.key === "Backspace") && (this._selected || this._selectedView !== null) && !typing) {
+    } else if ((e.key === "Delete" || e.key === "Backspace") && (this._selected || this._selectedView !== null || this._selectedPortal !== null) && !typing) {
       e.preventDefault();
       if (this._selected) this.removeSelected();
-      else this.removeSelectedView();
+      else if (this._selectedView !== null) this.removeSelectedView();
+      else this.removeSelectedPortal();
     }
   };
 
@@ -451,9 +519,28 @@ export class RoomTwinEditor extends LitElement {
       this._message = "The light now stretches between its two dots.";
       return;
     }
+    if (this._placingPortal) {
+      this._placingPortal = false;
+      const existing = this.config.portals ?? [];
+      if (existing.length >= MAX_PORTALS) {
+        this._message = `You can add at most ${MAX_PORTALS} portals.`;
+        return;
+      }
+      const portal = createPortalDraft(point, existing);
+      this.commit({ ...this.config, portals: [...existing, portal] });
+      this._selectedPortal = existing.length;
+      this._message = `Portal placed at [${point.join(", ")}]. Set its name and splat URL below.`;
+      this.refocus = "field";
+      return;
+    }
     if (this._selected) {
       const { kind, index } = this._selected;
       this.commit(this.withBinding(kind, index, { anchor: point }));
+      return;
+    }
+    if (this._selectedPortal !== null && this.config.portals?.[this._selectedPortal]) {
+      this.commit(this.withPortal(this._selectedPortal, { anchor: point }));
+      this._message = `Moved portal doorway to [${point.join(", ")}].`;
       return;
     }
     this._pending = point;
@@ -469,6 +556,8 @@ export class RoomTwinEditor extends LitElement {
   private clearTask(): void {
     this._selected = null;
     this._selectedView = null;
+    this._selectedPortal = null;
+    this._placingPortal = false;
     this._pending = null;
     this._floorPoints = null;
     this._stretching = false;
@@ -476,6 +565,7 @@ export class RoomTwinEditor extends LitElement {
     this._message = "";
     this._typing = null;
     this._viewTyping = null;
+    this._portalTyping = null;
     this.dragging = "";
   }
 
@@ -492,7 +582,7 @@ export class RoomTwinEditor extends LitElement {
       ((this.refocus === "field" && task?.querySelector<HTMLElement>("input, ha-entity-picker, ha-icon-picker")) || task)?.focus();
     }
     this.refocus = "";
-    if (changed.has("_selected") || changed.has("_pending") || changed.has("_stretching") || changed.has("config")) {
+    if (changed.has("_selected") || changed.has("_selectedPortal") || changed.has("_pending") || changed.has("_stretching") || changed.has("config")) {
       this.dispatchEvent(new CustomEvent<HelperDetail>("helper-changed", { detail: this.helper() }));
     }
   }
@@ -510,6 +600,8 @@ export class RoomTwinEditor extends LitElement {
 
   private helper(): HelperDetail {
     if (this._pending) return { anchor: this._pending, radius: 0, selected: null };
+    const portal = this.selectedPortal();
+    if (portal) return { anchor: portal.anchor, radius: 0, selected: null };
     const binding = this.selectedBinding();
     if (this._stretching && binding) return { ...this.shapeOf(binding), selected: null };
     if (!binding) return { anchor: null, radius: 0, selected: null };
@@ -570,12 +662,14 @@ export class RoomTwinEditor extends LitElement {
     this.dragging = "";
     this._typing = null;
     this._viewTyping = null;
+    this._portalTyping = null;
     this._ambientTyping = null;
     this._message = "";
     this.show(config);
     // Undoing a removal shifts the indexes, so the selection follows the binding itself.
     this._selected = followSelection(this._selected, before, config);
     this._selectedView = followViewSelection(this._selectedView, before, config);
+    this._selectedPortal = followPortalSelection(this._selectedPortal, before, config);
   }
 
   private endDrag(): void {
@@ -677,6 +771,56 @@ export class RoomTwinEditor extends LitElement {
   private previewSelectedView(): void {
     if (this._selectedView === null) return;
     this.dispatchEvent(new CustomEvent<number>("preview-view", { detail: this._selectedView }));
+  }
+
+  private startPortalPlacement(): void {
+    this.clearTask();
+    this._placingPortal = true;
+    this.refocus = "task";
+  }
+
+  private selectPortal(index: number): void {
+    this.clearTask();
+    this._selectedPortal = index;
+  }
+
+  private selectedPortal(): RoomPortal | undefined {
+    if (this._selectedPortal === null) return undefined;
+    return this.config.portals?.[this._selectedPortal];
+  }
+
+  private withPortal(index: number, patch: Partial<RoomPortal>): RoomTwinConfig {
+    if (!this.config.portals) return this.config;
+    return { ...this.config, portals: patchPortal(this.config.portals, index, patch) };
+  }
+
+  private saveSelectedPortalCamera(): void {
+    if (this._selectedPortal === null || !this.config.portals) return;
+    this.commit(this.withPortal(this._selectedPortal, { camera: this.getView() }));
+    this._message = "Saved the current camera as this portal's landing view.";
+  }
+
+  private clearSelectedPortalCamera(): void {
+    if (this._selectedPortal === null || !this.config.portals) return;
+    this.commit(this.withPortal(this._selectedPortal, { camera: undefined }));
+    this._message = "Cleared portal camera. Clicking this portal glides toward the doorway.";
+  }
+
+  private removeSelectedPortal(): void {
+    if (this._selectedPortal === null || !this.config.portals) return;
+    const index = this._selectedPortal;
+    const next = this.config.portals.filter((_, i) => i !== index);
+    this.endTask();
+    this.commit({ ...this.config, portals: next.length ? next : undefined });
+  }
+
+  private onRebakeProbes(): void {
+    if (!this.rebakeProbes) return;
+    const count = this.rebakeProbes();
+    this._message =
+      count > 0
+        ? `Re-baked ${count} occlusion probe${count === 1 ? "" : "s"}.`
+        : "No lights have occlusion probes enabled.";
   }
 
   private defaultAmbientEntity(): string {
@@ -981,6 +1125,10 @@ export class RoomTwinEditor extends LitElement {
       return html`<p>Tap ${3 - this._floorPoints.length} more point${this._floorPoints.length === 2 ? "" : "s"} on the floor, spread out.</p>
         <div class="row"><button @click=${this.endTask}>Cancel</button></div>`;
     }
+    if (this._placingPortal) {
+      return html`<p>Tap the doorway in the room where this portal leads.</p>
+        <div class="row"><button @click=${this.endTask}>Cancel</button></div>`;
+    }
     if (this._stretching) {
       return html`<p>Tap where <strong>${this.name(this.selectedBinding()?.entity ?? "the light")}</strong> should reach. It lights the stretch from where it is to there, for stairs and hallways.</p>
         <div class="row"><button @click=${this.endTask}>Cancel</button></div>`;
@@ -1072,6 +1220,101 @@ export class RoomTwinEditor extends LitElement {
           <button ?disabled=${idx >= views.length - 1} @click=${() => this.moveSelectedView(1)}>Move right</button>
           <button @click=${this.endTask}>Done</button>
           <button class="danger" @click=${this.removeSelectedView}>Remove</button>
+        </div>`;
+    }
+    const portal = this.selectedPortal();
+    if (portal && this._selectedPortal !== null) {
+      const idx = this._selectedPortal;
+      const typedName = this._portalTyping?.index === idx && this._portalTyping.key === "name" ? this._portalTyping.value : undefined;
+      const typedSplat = this._portalTyping?.index === idx && this._portalTyping.key === "splat" ? this._portalTyping.value : undefined;
+      return html`<p><strong>Portal: ${portal.name}</strong> at [${portal.anchor.join(", ")}]. Tap the room to move the doorway.</p>
+        <label class="slider"
+          ><span>Name</span
+          ><input
+            .value=${live(typedName ?? portal.name)}
+            placeholder=${portal.id}
+            @input=${(e: Event) => {
+              const raw = (e.target as HTMLInputElement).value;
+              const value = raw.trim();
+              this._portalTyping = { index: idx, key: "name", value: raw };
+              this._message = "";
+              this.commit(this.withPortal(idx, { name: value || portal.id }), `portal-name:${idx}`);
+            }}
+            @change=${() => {
+              this.endDrag();
+              this._portalTyping = null;
+            }}
+        /></label>
+        <label class="slider"
+          ><span>Splat URL</span
+          ><input
+            .value=${live(typedSplat ?? portal.splat)}
+            placeholder="/local/roomtwin/kitchen.spz"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            @input=${(e: Event) => {
+              const raw = (e.target as HTMLInputElement).value;
+              const value = raw.trim();
+              this._portalTyping = { index: idx, key: "splat", value: raw };
+              if (!value || !SPLAT_EXTENSIONS.includes(splatExtension(value))) return;
+              this._message = "";
+              this.commit(this.withPortal(idx, { splat: value }), `portal-splat:${idx}`);
+            }}
+            @change=${(e: Event) => {
+              const value = (e.target as HTMLInputElement).value.trim();
+              this.endDrag();
+              if (!value || !SPLAT_EXTENSIONS.includes(splatExtension(value))) {
+                this._message = `Splat URL must end in ${SPLAT_EXTENSIONS.map((ext) => "." + ext).join(", ")}.`;
+                return;
+              }
+              this._message = "";
+              this._portalTyping = null;
+            }}
+        /></label>
+        <label class="slider">
+          <span>Prefetch distance</span>
+          <input
+            type="number"
+            min="0.1"
+            step="0.1"
+            .value=${String(portal.prefetch_distance)}
+            @change=${(e: Event) => {
+              const val = Number((e.target as HTMLInputElement).value);
+              if (!Number.isFinite(val) || val < 0.1) {
+                this._message = "Prefetch distance must be at least 0.1.";
+                return;
+              }
+              this._message = "";
+              this.commit(this.withPortal(idx, { prefetch_distance: val }));
+            }}
+          />
+          <output>m</output>
+        </label>
+        <label class="slider">
+          <span>Unload distance</span>
+          <input
+            type="number"
+            min=${String(portal.prefetch_distance)}
+            step="0.1"
+            .value=${String(portal.unload_distance)}
+            @change=${(e: Event) => {
+              const val = Number((e.target as HTMLInputElement).value);
+              if (!Number.isFinite(val) || val < portal.prefetch_distance) {
+                this._message = `Unload distance must be at least ${portal.prefetch_distance}.`;
+                return;
+              }
+              this._message = "";
+              this.commit(this.withPortal(idx, { unload_distance: val }));
+            }}
+          />
+          <output>m</output>
+        </label>
+        <div class="row">
+          <button @click=${this.saveSelectedPortalCamera}>Save current camera</button>
+          ${portal.camera ? html`<button @click=${this.clearSelectedPortalCamera}>Clear camera</button>` : nothing}
+          <button @click=${this.endTask}>Done</button>
+          <button class="danger" @click=${this.removeSelectedPortal}>Remove</button>
         </div>`;
     }
     const binding = this.selectedBinding();
@@ -1265,7 +1508,29 @@ export class RoomTwinEditor extends LitElement {
                 : nothing}`
           : nothing}
       </section>
-      <h3>04 / Room &amp; performance</h3>
+      <h3>04 / Portals</h3>
+      <section class="room">
+        ${(this.config.portals ?? []).length
+          ? html`<div class="chips">
+              ${(this.config.portals ?? []).map(
+                (p, i) => html`<button
+                  class=${this._selectedPortal === i ? "chip selected" : "chip"}
+                  aria-pressed=${String(this._selectedPortal === i)}
+                  @click=${() => this.selectPortal(i)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${MDI_DOOR}></path></svg>
+                  ${p.name}
+                </button>`,
+              )}
+            </div>`
+          : nothing}
+        <div class="row">
+          <button ?disabled=${(this.config.portals?.length ?? 0) >= MAX_PORTALS} @click=${this.startPortalPlacement}>
+            Add portal (tap doorway)
+          </button>
+        </div>
+      </section>
+      <h3>05 / Room &amp; performance</h3>
       <section class="room">
         <div class="slider">
           <label class="sw-inline">
@@ -1311,6 +1576,9 @@ export class RoomTwinEditor extends LitElement {
             Set floor (tap 3 points)
           </button>
           <button @click=${() => this.commit({ ...this.config, camera: this.getView() })}>Use this view as default</button>
+          ${this.config.lights.some((l) => l.occlude) && this.rebakeProbes
+            ? html`<button @click=${this.onRebakeProbes}>Re-bake occlusion probes</button>`
+            : nothing}
         </div>
       </section>
       <section class="row footer">

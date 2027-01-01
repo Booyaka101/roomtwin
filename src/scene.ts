@@ -1,15 +1,86 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SparkRenderer, SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType, SplatMesh } from "@sparkjsdev/spark";
-import { splatExtension, type CameraView, type RoomPortal, type Vec3 } from "./config";
+import { round4, splatExtension, type CameraView, type RoomPortal, type Vec3 } from "./config";
 
 export const PLY_WARN_BYTES = 150 * 1024 * 1024;
 export const DEFAULT_MAX_PORTAL_ROOMS = 3;
 export const DEFAULT_MAX_CONCURRENT_STREAMS = 2;
 const MIN_RAYCAST_OPACITY = 0.2;
 const PICK_RINGS_PX = [0, 4, 8, 14];
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_UP = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+/** Computes the midpoint, mid-section length, and +Y-aligned quaternion for a capsule spanning `start` to `end`. */
+export function capsuleTransform(
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+): { position: THREE.Vector3; length: number; quaternion: THREE.Quaternion } {
+  const along = end.clone().sub(start);
+  const length = along.length();
+  const position = start.clone().addScaledVector(along, 0.5);
+  const quaternion = new THREE.Quaternion();
+  if (length > 1e-6) {
+    const dir = along.divideScalar(length);
+    if (dir.dot(Y_UP) < -1 + 1e-6) quaternion.setFromAxisAngle(X_AXIS, Math.PI);
+    else quaternion.setFromUnitVectors(Y_UP, dir);
+  }
+  return { position, length, quaternion };
+}
+
+/**
+ * Computes a deterministic glide viewpoint moving closer to `anchor` along the horizontal plane
+ * orthogonal to `up` (keeping `minClearance` in front of the doorway and looking through it).
+ * Falls back safely when `anchor` coincides with or sits directly above/below the camera.
+ */
+export function portalFallbackCamera(
+  current: CameraView,
+  anchor: Vec3,
+  up: Vec3 = [0, 1, 0],
+  minClearance = 0.5,
+): CameraView {
+  const unitUp = new THREE.Vector3().fromArray(up);
+  if (unitUp.lengthSq() < 1e-8) unitUp.copy(Y_UP);
+  else unitUp.normalize();
+
+  const camPos = new THREE.Vector3().fromArray(current.position);
+  const camTarget = new THREE.Vector3().fromArray(current.target);
+  const anchorVec = new THREE.Vector3().fromArray(anchor);
+  const viewVec = camTarget.clone().sub(camPos);
+  const viewDist = viewVec.length();
+
+  const projectHoriz = (v: THREE.Vector3) => v.clone().addScaledVector(unitUp, -v.dot(unitUp));
+  const toAnchorHoriz = projectHoriz(anchorVec.clone().sub(camPos));
+  const horizDist = toAnchorHoriz.length();
+
+  let dir: THREE.Vector3;
+  if (horizDist > 1e-4) {
+    dir = toAnchorHoriz.divideScalar(horizDist);
+  } else {
+    const viewHoriz = projectHoriz(viewVec);
+    if (viewHoriz.length() > 1e-4) {
+      dir = viewHoriz.normalize();
+    } else {
+      const ref = Math.abs(unitUp.x) < 0.9 ? X_AXIS : Z_AXIS;
+      dir = new THREE.Vector3().crossVectors(unitUp, ref).normalize();
+    }
+  }
+
+  const clearance = Math.max(0.05, minClearance);
+  const travel = horizDist > clearance ? horizDist - clearance : 0;
+  const nextPos = camPos.clone().addScaledVector(dir, travel);
+  const lookAhead = Math.max(clearance, viewDist * 0.5);
+  const nextTarget =
+    horizDist > 1e-4
+      ? anchorVec.clone().addScaledVector(dir, lookAhead)
+      : nextPos.clone().addScaledVector(dir, lookAhead);
+
+  return {
+    position: [round4(nextPos.x), round4(nextPos.y), round4(nextPos.z)],
+    target: [round4(nextTarget.x), round4(nextTarget.y), round4(nextTarget.z)],
+  };
+}
 const ENTER_MS = 1600;
 const GLIDE_MS = 700;
 const KEY_ZOOM = 0.85;
@@ -1082,14 +1153,14 @@ export class RoomScene {
         let shell: THREE.LineSegments;
         if (end) {
           const far = this.captureToWorld(end, new THREE.Vector3());
-          const along = far.clone().sub(center);
-          // CapsuleGeometry's length is the straight mid-section, like Spark's SDF.
+          const { position, length, quaternion } = capsuleTransform(center, far);
+          // CapsuleGeometry's length is the straight mid-section along +Y, matching Spark's SDF.
           shell = new THREE.LineSegments(
-            new THREE.WireframeGeometry(new THREE.CapsuleGeometry(radius, along.length(), 6, 14)),
+            new THREE.WireframeGeometry(new THREE.CapsuleGeometry(radius, length, 6, 14)),
             new THREE.LineBasicMaterial({ color: 0xffc107, transparent: true, opacity: 0.35, depthTest: false }),
           );
-          shell.position.copy(center).addScaledVector(along, 0.5);
-          shell.quaternion.setFromUnitVectors(Z_AXIS, along.normalize());
+          shell.position.copy(position);
+          shell.quaternion.copy(quaternion);
         } else {
           shell = new THREE.LineSegments(
             new THREE.WireframeGeometry(new THREE.SphereGeometry(radius, 24, 12)),

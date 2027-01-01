@@ -10,6 +10,7 @@ import {
   fibonacciDirections,
   fitOcclusionEllipsoid,
   lightColor,
+  probeOrigin,
   type Rgb,
 } from "../src/lights";
 import type { AmbientConfig, Vec3 } from "../src/config";
@@ -368,5 +369,41 @@ describe("baked light-occlusion visibility probes", () => {
     const openSdf = parent.children[2].children[0] as SplatEditSdf;
     expect(openSdf.type).toBe(SplatEditSdfType.SPHERE);
     expect(rig.visibilityAt(2, [5, 5, 5])).toBe(1);
+  });
+
+  test("probeOrigin returns capsule midpoint and matches visibilityAt evaluation", () => {
+    expect(probeOrigin({ anchor: [1, 2, 3] })).toEqual([1, 2, 3]);
+    expect(probeOrigin({ anchor: [0, 1, 0], end: [4, 1, 0] })).toEqual([2, 1, 0]);
+    expect(probeOrigin({ anchor: [2, 3, 4], end: [2, 3, 4] })).toEqual([2, 3, 4]);
+
+    const parent = new THREE.Object3D();
+    const rig = new LightRig(parent);
+    rig.setBindings([
+      { entity: "light.hall", anchor: [0, 1, 0], end: [4, 1, 0], radius: 2.5, soft_edge: 0.4, off_dim: 0.45, occlude: true },
+      { entity: "light.plain", anchor: [0, 1, 0], radius: 1.5, soft_edge: 0.4, off_dim: 0.45 },
+    ]);
+
+    const seenOrigins: Vec3[] = [];
+    // Wall at z = 0.8 blocking the +Z side of the hallway capsule around its midpoint [2, 1, 0].
+    const baked = rig.bakeProbes((origin, dir, maxDist) => {
+      seenOrigins.push([origin.x, origin.y, origin.z]);
+      if (dir.z <= 1e-4) return null;
+      const t = (0.8 - origin.z) / dir.z;
+      return t > 0 && t < maxDist ? t : null;
+    });
+    expect(baked).toBe(1);
+    expect(seenOrigins.every(([x, y, z]) => x === 2 && y === 1 && z === 0)).toBe(true);
+
+    // [2, 1, 2] is directly behind the z = 0.8 wall from midpoint [2, 1, 0] (radius 2.5).
+    expect(rig.visibilityAt(0, [2, 1, 2])).toBe(0);
+    // [2, 1, -1.5] is on the open -Z side within radius 2.5 from midpoint [2, 1, 0].
+    expect(rig.visibilityAt(0, [2, 1, -1.5])).toBe(1);
+    // Re-baking with force + onlyOccluded refreshes occluded lights without baking plain lights.
+    const firstProbe = rig.getProbe(0);
+    const rebaked = rig.bakeProbes(() => null, { force: true, onlyOccluded: true });
+    expect(rebaked).toBe(1);
+    expect(rig.getProbe(0)).not.toBe(firstProbe);
+    expect(rig.getProbe(0)?.mean_visibility).toBe(1);
+    expect(rig.getProbe(1)).toBeUndefined();
   });
 });

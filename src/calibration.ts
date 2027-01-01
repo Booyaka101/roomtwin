@@ -279,7 +279,7 @@ export function importRoomscaleCalibration(input: string | Record<string, unknow
   if (cal?.ceiling_cut !== undefined) card.ceiling_cut = Number(cal.ceiling_cut) * scale;
   else if (raw.ceiling_cut !== undefined) card.ceiling_cut = raw.ceiling_cut;
 
-  for (const key of ["aspect_ratio", "lod", "lod_scale", "occlude_pins", "ambient"] as const) {
+  for (const key of ["aspect_ratio", "lod", "lod_scale", "occlude_pins", "sort_precision", "ambient"] as const) {
     if (raw[key] !== undefined) card[key] = raw[key];
   }
 

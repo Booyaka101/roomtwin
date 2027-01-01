@@ -126,4 +126,18 @@ portals:
       }),
     ).toThrow(/Duplicate portal id/);
   });
+
+  test("preserves sort_precision when importing tablet or desktop calibration YAML", () => {
+    const tablet = importRoomscaleCalibration(`
+splat: /local/roomtwin/hall.spz
+sort_precision: 16
+`);
+    expect(tablet.sort_precision).toBe(16);
+
+    const desktop = importRoomscaleCalibration(`
+splat: /local/roomtwin/hall.spz
+sort_precision: 32
+`);
+    expect(desktop.sort_precision).toBe(32);
+  });
 });

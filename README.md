@@ -25,7 +25,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg">
-      <img alt="Release v0.5.0" src=".github/assets/btn-3-light.svg" height="34">
+      <img alt="Release v0.5.1" src=".github/assets/btn-3-light.svg" height="34">
     </picture>
   </a>
 </p>
@@ -117,7 +117,7 @@ With [HACS](https://hacs.xyz):
 2. Add `https://github.com/Booyaka101/roomtwin` with type **Dashboard**.
 3. Open RoomTwin in HACS and download it. HACS registers the dashboard resource for you. Reload the browser.
 
-Manual install: download `roomtwin-card.js` from the [latest release](https://github.com/Booyaka101/roomtwin/releases/latest) and copy it to `/config/www/roomtwin-card.js`. Then under Settings, Dashboards, three-dot menu, Resources, add `/local/roomtwin-card.js?v=0.1.0` as a **JavaScript module**. The Resources entry only shows with Advanced mode turned on in your user profile. Change the `?v=` part whenever you replace the file, or browsers keep the old one. Any value works, the version number is just easy to remember.
+Manual install: download `roomtwin-card.js` from the [latest release](https://github.com/Booyaka101/roomtwin/releases/latest) and copy it to `/config/www/roomtwin-card.js`. Then under Settings, Dashboards, three-dot menu, Resources, add `/local/roomtwin-card.js?v=0.5.1` as a **JavaScript module**. The Resources entry only shows with Advanced mode turned on in your user profile. Change the `?v=` part whenever you replace the file, or browsers keep the old one. Any value works, the version number is just easy to remember.
 
 If your dashboards are in YAML mode, add the resource to `configuration.yaml` instead:
 
@@ -126,7 +126,7 @@ lovelace:
   resources:
     - url: /hacsfiles/roomtwin/roomtwin-card.js # installed with HACS
       type: module
-    # or, installed by hand: /local/roomtwin-card.js?v=0.1.0
+    # or, installed by hand: /local/roomtwin-card.js?v=0.5.1
 ```
 
 ### 4. Add the card and place your devices
@@ -146,7 +146,7 @@ Admins see a pencil button in the corner. It opens edit mode, which works on the
 2. **Tap the room** where a lamp or device is. Pick an entity (Home Assistant's entity picker searches names; type a full id to force one it doesn't list), then choose **Add as light** (lights and switches) or **Add as pin** (anything). In the plain input the demo and older installs use, pressing Enter adds it the fitting way: a light for `light.` and `switch.` entities, a pin for anything else.
 3. For a light, set **Radius (m)**, **Soft edge (m)** and **Brightness when off** with the sliders while you watch the room. Flip the real light to check it. For stairs or a hallway, **Stretch along the room** and tap where the light reaches: it lights the whole stretch, shown by a wire capsule with a dot at each end. **Move the far end** redoes it and **Make it round** goes back to a sphere. **Label** overrides the entity's name on the pin, and **Icon** is Home Assistant's icon picker (a name checker in the demo). New lights start with a radius and soft edge sized to the room.
    To change one later, tap its pin in the room or its chip under **In this room**. While it's selected, tapping the room moves it there, **Remove** deletes it and **Done** lets go of it.
-4. Optionally turn on **Ceiling cut** so you can see into the room from above, press **Use this view as default** once the camera is where you like it, save extra angles under **Views** (**Save current view as preset**), and enable **Ambient daylight** to tie the room's brightness to `sun.sun` or a lux sensor.
+4. Optionally turn on **Ceiling cut** so you can see into the room from above, press **Use this view as default** once the camera is where you like it, save extra angles under **Views** (**Save current view as preset**), enable **Ambient daylight** to tie the room's brightness to `sun.sun` or a lux sensor, link neighboring rooms under **Portals** (**Add portal (tap doorway)**), and click **Re-bake occlusion probes** after moving rooms or ceiling cuts when any light has occlusion enabled.
 5. Press **Save**. The card writes its new config into the dashboard, leaving everything else on it as it was, and Home Assistant redraws the dashboard with it.
 
 Nothing is saved until step 5. The editor says so while you have unsaved changes, and after **Close** the pencil wears a dot until you save or discard them. **Undo** steps back one change at a time (a whole slider drag counts as one, and so does typing in one field), **Redo** steps forward again, and **Discard changes** puts everything back, as one more step you can undo. Closing and reopening the editor keeps the undo history.

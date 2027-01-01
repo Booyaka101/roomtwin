@@ -7,7 +7,7 @@ import { toCardConfig, toYaml, type HelperDetail, type RoomTwinEditor, type Sele
 import type { HassEntity, HomeAssistant } from "./hass";
 import { LightRig } from "./lights";
 import { PressGesture, activeColor, flipsLabel, pinLabel, pinState, projectToScreen, spokenState, tapService, tuckedLabels, type PinBox } from "./pins";
-import { RoomScene, SplatLoadError, savingData, webgl2Available, type Motion } from "./scene";
+import { RoomScene, SplatLoadError, portalFallbackCamera, savingData, webgl2Available, type Motion } from "./scene";
 import { VERSION } from "./version";
 
 // Long enough to flip between dashboard views without re-downloading the splat.
@@ -714,7 +714,8 @@ export class RoomTwinCard extends LitElement {
       this.scene.setView(portal.camera, "glide");
     } else {
       const current = this.scene.currentView();
-      this.scene.setView({ position: current.position, target: portal.anchor }, "glide");
+      const targetView = portalFallbackCamera(current, portal.anchor, this.shown?.up, this.scene.roomExtent() * 0.12);
+      this.scene.setView(targetView, "glide");
     }
     this._hint = `Entering ${portal.name}`;
     clearTimeout(this.hintTimer);
@@ -815,6 +816,18 @@ export class RoomTwinCard extends LitElement {
   private getRoomHeight = () => this.scene!.roomBounds().max.y;
 
   private getCeilingCut = () => this.scene?.currentCeilingCut();
+
+  private rebakeProbes = (): number => {
+    const scene = this.scene;
+    if (!scene?.mesh || !this.lights) return 0;
+    const count = this.lights.bakeProbes(
+      (origin, dir, maxDist) => scene.castCaptureRay(origin, dir, maxDist),
+      { force: true, onlyOccluded: true },
+    );
+    this.lights.applyStates(this._hass?.states ?? {});
+    scene.requestRender();
+    return count;
+  };
 
   private onHelper(e: CustomEvent<HelperDetail>): void {
     this.scene?.showHelper(e.detail.anchor, e.detail.radius, e.detail.end);
@@ -993,6 +1006,7 @@ export class RoomTwinCard extends LitElement {
             .getView=${this.getView}
             .getRoomHeight=${this.getRoomHeight}
             .getCeilingCut=${this.getCeilingCut}
+            .rebakeProbes=${this.rebakeProbes}
             @draft-changed=${this.onDraft}
             @draft-discarded=${this.onDiscard}
             @helper-changed=${this.onHelper}

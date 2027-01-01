@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed capsule light edit wireframes in `src/scene.ts`: extracted `capsuleTransform()` to align Three.js `CapsuleGeometry` from `Y_UP` (`[0, 1, 0]`) instead of `Z_AXIS`, matching Spark's `+Y` `SplatEditSdfType.CAPSULE` SDF and guarding zero-length and straight-down `(0, -1, 0)` vectors.
+- Fixed capsule occlusion probe origin mismatch in `src/lights.ts`: extracted `probeOrigin()` so both `bakeProbes()` and `visibilityAt()` use the capsule midpoint `(anchor + end) / 2` when `end` is set (and `anchor` otherwise). Added `onlyOccluded` to `ProbeBakeOptions` so re-baking only refreshes `occlude: true` lights.
+- Preserved `sort_precision` in `src/calibration.ts` when importing roomscale calibration YAML manifests so tablet float16 sorting configs are no longer dropped.
+- Improved doorway portal navigation in `src/roomtwin-card.ts` and `src/scene.ts`: extracted `portalFallbackCamera()` so portals without an explicit `portal.camera` glide horizontally closer to and look through the doorway with safe minimum clearance (and handle `anchor == camera` and top-down views cleanly). Explicit `portal.camera` remains authoritative.
+- Added `04 / Portals` to the live editor in `src/editor.ts` (shifting Room & performance to `05 / Room & performance`) with doorway tap placement, `name`, `splat`, `prefetch_distance`, `unload_distance`, **Save current camera**, **Clear camera**, **Remove**, and undo/redo via shared `followIndexSelection()`. Added **Re-bake occlusion probes** in `05 / Room & performance` when any light has `occlude: true`.
+- Updated manual install `?v=0.5.1` snippets and release badge alt text in `README.md`, and updated the demo version badge in `demo/index.html`.
+
 ## 0.5.0
 
 - Upgraded `@sparkjsdev/spark` from `2.2.0` to `2.5.0` (Dec 25, 2026): native Niantic SPZ v4 (ZSTD multi-stream via `zrip`) and streaming `.spz` decode (`stream-spz`), native SOG v3 support, shared `SplatEditSdf` texture upload across multi-room portals and multi-light scenes, fixed on-demand paged LoD rendering, SH color precision fixes, and `trimAccumulators()` VRAM cleanup on portal eviction.

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { RoomPortal } from "../src/config";
-import { Flight, PLY_WARN_BYTES, PortalStreamer, SplatLoadError, httpErrorMessage, inspectSpzHeader, plyWarning, savingData, streamModeFor, type PortalMeshHandle } from "../src/scene";
+import { Flight, PLY_WARN_BYTES, PortalStreamer, SplatLoadError, capsuleTransform, httpErrorMessage, inspectSpzHeader, plyWarning, portalFallbackCamera, savingData, streamModeFor, type PortalMeshHandle } from "../src/scene";
 
 test("a 404 under /local names the URL and the folder it maps to", () => {
   expect(httpErrorMessage("/local/roomtwin/living.spz", 404, "Not Found")).toBe(
@@ -174,4 +174,88 @@ test("PortalStreamer enforces LRU maxLoaded room budget and aborts retreated loa
   await Promise.resolve();
   expect(lateDisposed).toBe(true);
   streamer.dispose();
+});
+
+test("capsuleTransform aligns local +Y along the capsule direction including horizontal, downward, and zero-length edges", () => {
+  const yUp = new THREE.Vector3(0, 1, 0);
+
+  // Horizontal hallway capsule from [0, 1, 0] to [4, 1, 0] aligns +Y onto +X (not +Z).
+  const hall = capsuleTransform(new THREE.Vector3(0, 1, 0), new THREE.Vector3(4, 1, 0));
+  expect(hall.position.toArray()).toEqual([2, 1, 0]);
+  expect(hall.length).toBe(4);
+  const hallDir = yUp.clone().applyQuaternion(hall.quaternion);
+  expect(hallDir.x).toBeCloseTo(1, 6);
+  expect(hallDir.y).toBeCloseTo(0, 6);
+  expect(hallDir.z).toBeCloseTo(0, 6);
+
+  // Straight up (+Y): identity quaternion.
+  const up = capsuleTransform(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 3, 0));
+  expect(yUp.clone().applyQuaternion(up.quaternion).toArray()).toEqual([0, 1, 0]);
+
+  // Antiparallel straight down (0, -1, 0): valid 180-degree rotation without NaN.
+  const down = capsuleTransform(new THREE.Vector3(0, 4, 0), new THREE.Vector3(0, 0, 0));
+  const downDir = yUp.clone().applyQuaternion(down.quaternion);
+  expect(downDir.x).toBeCloseTo(0, 6);
+  expect(downDir.y).toBeCloseTo(-1, 6);
+  expect(downDir.z).toBeCloseTo(0, 6);
+  expect(Number.isFinite(down.quaternion.w)).toBe(true);
+
+  // Zero-length capsule: identity quaternion at anchor.
+  const zero = capsuleTransform(new THREE.Vector3(1, 2, 3), new THREE.Vector3(1, 2, 3));
+  expect(zero.length).toBe(0);
+  expect(zero.position.toArray()).toEqual([1, 2, 3]);
+  expect(zero.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0, 6);
+});
+
+test("portalFallbackCamera glides horizontally toward doorway and handles anchor-equals-camera safely", () => {
+  const moved = portalFallbackCamera(
+    { position: [0, 1.6, 4], target: [0, 1.6, 2] },
+    [0, 1.0, 0],
+    [0, 1, 0],
+    0.5,
+  );
+  // Moves 3.5 units closer along -Z keeping eye height, looks through doorway past z = 0.
+  expect(moved.position).toEqual([0, 1.6, 0.5]);
+  expect(moved.target[0]).toBe(0);
+  expect(moved.target[1]).toBe(1.0);
+  expect(moved.target[2]).toBeLessThan(0);
+
+  // Default Scaniverse inverted up=[0, -1, 0] produces identical horizontal approach.
+  const inverted = portalFallbackCamera(
+    { position: [0, 1.6, 4], target: [0, 1.6, 2] },
+    [0, 1.0, 0],
+    [0, -1, 0],
+    0.5,
+  );
+  expect(inverted).toEqual(moved);
+
+  // Closer than clearance: does not jump backwards.
+  const close = portalFallbackCamera(
+    { position: [0, 1.6, 0.3], target: [0, 1.6, -1] },
+    [0, 1.2, 0],
+    [0, 1, 0],
+    0.5,
+  );
+  expect(close.position).toEqual([0, 1.6, 0.3]);
+  expect(close.target[2]).toBeLessThan(0);
+
+  // Anchor equals camera position: keeps position and picks valid distinct look-ahead target.
+  const same = portalFallbackCamera(
+    { position: [1, 1.6, 2], target: [1, 1.6, 0] },
+    [1, 1.6, 2],
+    [0, 1, 0],
+    0.5,
+  );
+  expect(same.position).toEqual([1, 1.6, 2]);
+  expect(Math.hypot(same.target[0] - same.position[0], same.target[1] - same.position[1], same.target[2] - same.position[2])).toBeGreaterThan(0.1);
+
+  // Top-down view with anchor directly beneath camera: deterministic orthogonal fallback with no NaN.
+  const topDown = portalFallbackCamera(
+    { position: [0, 5, 0], target: [0, 0, 0] },
+    [0, 0, 0],
+    [0, 1, 0],
+    0.5,
+  );
+  expect(topDown.target.every(Number.isFinite)).toBe(true);
+  expect(Math.hypot(topDown.target[0] - topDown.position[0], topDown.target[1] - topDown.position[1], topDown.target[2] - topDown.position[2])).toBeGreaterThan(0.1);
 });

@@ -25,7 +25,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg">
-      <img alt="Release v0.5.1" src=".github/assets/btn-3-light.svg" height="34">
+      <img alt="Release v0.5.2" src=".github/assets/btn-3-light.svg" height="34">
     </picture>
   </a>
 </p>
@@ -117,7 +117,7 @@ With [HACS](https://hacs.xyz):
 2. Add `https://github.com/Booyaka101/roomtwin` with type **Dashboard**.
 3. Open RoomTwin in HACS and download it. HACS registers the dashboard resource for you. Reload the browser.
 
-Manual install: download `roomtwin-card.js` from the [latest release](https://github.com/Booyaka101/roomtwin/releases/latest) and copy it to `/config/www/roomtwin-card.js`. Then under Settings, Dashboards, three-dot menu, Resources, add `/local/roomtwin-card.js?v=0.5.1` as a **JavaScript module**. The Resources entry only shows with Advanced mode turned on in your user profile. Change the `?v=` part whenever you replace the file, or browsers keep the old one. Any value works, the version number is just easy to remember.
+Manual install: download `roomtwin-card.js` from the [latest release](https://github.com/Booyaka101/roomtwin/releases/latest) and copy it to `/config/www/roomtwin-card.js`. Then under Settings, Dashboards, three-dot menu, Resources, add `/local/roomtwin-card.js?v=0.5.2` as a **JavaScript module**. The Resources entry only shows with Advanced mode turned on in your user profile. Change the `?v=` part whenever you replace the file, or browsers keep the old one. Any value works, the version number is just easy to remember.
 
 If your dashboards are in YAML mode, add the resource to `configuration.yaml` instead:
 
@@ -126,7 +126,7 @@ lovelace:
   resources:
     - url: /hacsfiles/roomtwin/roomtwin-card.js # installed with HACS
       type: module
-    # or, installed by hand: /local/roomtwin-card.js?v=0.5.1
+    # or, installed by hand: /local/roomtwin-card.js?v=0.5.2
 ```
 
 ### 4. Add the card and place your devices

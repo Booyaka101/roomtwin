@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- Upgraded the card, live editor, and live demo to the Booyaka v3 design system (Pure Paper Light and Crisp Obsidian Dark palettes, updated Signal Terracotta accent `#d94e2a` / `#f06a43`, translucent hairline borders, subtle `--shadow-sm` / `--shadow-md` elevation, and refined corner radii).
+- Replaced demo top-bar and dialog glyph icons with inline 1.5px stroke SVGs (`SUN_ICON`, `MOON_ICON`, `CLOSE_ICON`), and cleared the static fallback SVG in `#theme-btn` once before Lit's first render so toggling never leaves duplicate icons.
+- Added a proportional lights meter (`#m-lights-bar`) and live status pill (`#home-summary`) to the demo, plus `[data-hide-embed]` support for embedded frames.
+- Updated README default theme variable docs, shields.io badge colors, manual install `?v=0.5.2` snippets, release badge alt text, and the demo version badge.
+
 ## 0.5.1
 
 - Fixed capsule light edit wireframes in `src/scene.ts`: extracted `capsuleTransform()` to align Three.js `CapsuleGeometry` from `Y_UP` (`[0, 1, 0]`) instead of `Z_AXIS`, matching Spark's `+Y` `SplatEditSdfType.CAPSULE` SDF and guarding zero-length and straight-down `(0, -1, 0)` vectors.

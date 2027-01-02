@@ -31,11 +31,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Booyaka101/roomtwin/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/roomtwin?style=flat-square&labelColor=181816&color=c24d2c"></a>
-  <a href="https://github.com/Booyaka101/roomtwin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/roomtwin/ci.yml?branch=main&style=flat-square&label=CI&labelColor=181816&color=1f6f4a"></a>
-  <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-Dashboard-1f6f4a?style=flat-square&labelColor=181816"></a>
-  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2024.11%2B-5c5a54?style=flat-square&labelColor=181816"></a>
-  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-5c5a54?style=flat-square&labelColor=181816"></a>
+  <a href="https://github.com/Booyaka101/roomtwin/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/roomtwin?style=flat-square&labelColor=131315&color=d94e2a"></a>
+  <a href="https://github.com/Booyaka101/roomtwin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/roomtwin/ci.yml?branch=main&style=flat-square&label=CI&labelColor=131315&color=15803d"></a>
+  <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-Dashboard-15803d?style=flat-square&labelColor=131315"></a>
+  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2024.11%2B-52525b?style=flat-square&labelColor=131315"></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-52525b?style=flat-square&labelColor=131315"></a>
 </p>
 
 <p align="center">

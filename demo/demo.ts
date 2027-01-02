@@ -290,6 +290,8 @@ function initTheme(): void {
       btn.title = active === "dark" ? "Switch to Pure Paper Light" : "Switch to Crisp Obsidian Dark";
     }
   };
+  // Clear the static fallback SVG once so Lit's first render does not leave two icons in the button.
+  btn?.replaceChildren();
   apply((document.documentElement.dataset.theme as "light" | "dark" | undefined) ?? null);
   btn?.addEventListener("click", () => {
     const next: "light" | "dark" = resolved() === "dark" ? "light" : "dark";

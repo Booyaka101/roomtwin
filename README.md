@@ -333,9 +333,9 @@ A theme can set these, or card-mod on a single card:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `--roomtwin-pin-size` | `34px`, `30px` on cards 520px wide or less | Height of a pin. The icon scales with it. |
-| `--roomtwin-pin-background` | `rgba(17, 17, 16, 0.88)` | Background of the pin, around its icon. |
-| `--roomtwin-pin-text-color` | `#efede8` | Label colour, and the icon colour on pins that are off or idle. |
-| `--roomtwin-stage-background` | `#111110` | What shows behind the room while it loads and around its edges. |
+| `--roomtwin-pin-background` | `rgba(19, 19, 21, 0.88)` | Background of the pin, around its icon. |
+| `--roomtwin-pin-text-color` | `#f4f4f6` | Label colour, and the icon colour on pins that are off or idle. |
+| `--roomtwin-stage-background` | `#0c0c0d` | What shows behind the room while it loads and around its edges. |
 
 Active pins use Home Assistant's own state colours, like `--state-cover-open-color` or `--state-active-color`, so a theme that sets those changes the pins too. In a theme file the names go without the leading dashes:
 

@@ -110,14 +110,14 @@ function box(style: (host: HTMLElement) => string): CustomElementConstructor {
   };
 }
 
-const DemoCard = box(() => "background: var(--card-background-color); border-radius: 6px;");
+const DemoCard = box(() => "background: var(--card-background-color); border-radius: var(--radius, 10px);");
 
 const DemoAlert = box((host) => {
   const warning = host.getAttribute("alert-type") === "warning";
   const [edge, fill, ink] = warning
     ? ["var(--ochre)", "var(--ochre-soft)", "var(--ochre-ink)"]
     : ["var(--crimson)", "var(--crimson-soft)", "var(--crimson-ink)"];
-  return `padding: 8px 12px; border-radius: 4px; text-align: left; border: 1px solid var(--border); border-left: 2px solid ${edge}; background: ${fill}; color: ${ink}; font-size: 12px;`;
+  return `padding: 8px 12px; border-radius: var(--radius-sm, 6px); text-align: left; border: 1px solid var(--border); border-left: 2px solid ${edge}; background: ${fill}; color: ${ink}; font-size: 12px;`;
 });
 
 function switchControl(checked: boolean, label: string, onChange: () => void) {
@@ -251,7 +251,20 @@ function row(home: SimHome, stateObj: HassEntity, icon: string) {
   </li>`;
 }
 
-/** Syncs Warm Stone Light / Matte Carbon Dark with localStorage["booyaka:theme"], <meta name="color-scheme">, and same-origin iframes. */
+const SUN_ICON = svg`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <circle cx="8" cy="8" r="3" />
+  <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4" />
+</svg>`;
+
+const MOON_ICON = svg`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z" />
+</svg>`;
+
+const CLOSE_ICON = svg`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+  <path d="M4 4l8 8M12 4l-8 8" />
+</svg>`;
+
+/** Syncs Pure Paper Light / Crisp Obsidian Dark with localStorage["booyaka:theme"], <meta name="color-scheme">, and same-origin iframes. */
 function initTheme(): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -271,10 +284,10 @@ function initTheme(): void {
       if (meta) meta.content = "light dark";
     }
     const active = resolved();
-    if (themeColor) themeColor.content = active === "dark" ? "#111110" : "#f6f5f0";
+    if (themeColor) themeColor.content = active === "dark" ? "#0c0c0d" : "#f8f8f9";
     if (btn) {
-      btn.textContent = active === "dark" ? "☀" : "☾";
-      btn.title = active === "dark" ? "Switch to Warm Stone Light" : "Switch to Matte Carbon Dark";
+      render(active === "dark" ? SUN_ICON : MOON_ICON, btn);
+      btn.title = active === "dark" ? "Switch to Pure Paper Light" : "Switch to Crisp Obsidian Dark";
     }
   };
   apply((document.documentElement.dataset.theme as "light" | "dark" | undefined) ?? null);
@@ -421,19 +434,33 @@ function start({ config, states, yaml }: DemoFile, slot: HTMLElement): void {
   });
 
   const mLights = document.getElementById("m-lights");
+  const mLightsBar = document.getElementById("m-lights-bar");
   const mPins = document.getElementById("m-pins");
   const mAmbient = document.getElementById("m-ambient");
   const mRenders = document.getElementById("m-renders");
   const mMode = document.getElementById("m-mode");
+  const homeSummary = document.getElementById("home-summary");
 
   function updateMetrics(): void {
     const lights = config.lights ?? [];
     const onCount = lights.filter((l) => home.states[l.entity]?.state === "on").length;
     if (mLights) mLights.textContent = `${onCount}/${lights.length}`;
+    if (mLightsBar) {
+      const pct = lights.length ? Math.round((onCount / lights.length) * 100) : 0;
+      mLightsBar.style.width = `${pct}%`;
+    }
     if (mPins) mPins.textContent = String((config.pins ?? []).length);
     if (mAmbient) {
       const amb = config.ambient ? home.states[config.ambient.entity] : undefined;
       mAmbient.textContent = amb ? (amb.state === "above_horizon" ? "Day" : amb.state === "below_horizon" ? "Night" : formatState(amb)) : "Off";
+    }
+    if (homeSummary) {
+      const entities = Object.values(home.states);
+      const alertCount = entities.filter((s) => pinState(s) === "alert").length;
+      const activeCount = entities.filter((s) => pinState(s) === "active").length;
+      homeSummary.classList.toggle("is-alert", alertCount > 0);
+      homeSummary.classList.toggle("is-idle", alertCount === 0 && activeCount === 0);
+      homeSummary.textContent = alertCount > 0 ? `${alertCount} alert` : `${activeCount} active`;
     }
     const t = card.telemetry;
     if (mRenders && t) mRenders.textContent = String(t.renders);
@@ -449,7 +476,7 @@ function start({ config, states, yaml }: DemoFile, slot: HTMLElement): void {
       html`<header>
           ${badge(stateObj, iconOf(stateObj))}
           <h2 id="more-info-title">${stateObj.attributes.friendly_name}</h2>
-          <button class="icon-btn" aria-label="Close" @click=${() => dialog.close()}>×</button>
+          <button class="icon-btn" aria-label="Close" @click=${() => dialog.close()}>${CLOSE_ICON}</button>
         </header>
         <p class="state">${formatState(stateObj)}</p>
         <div class="controls">${controls(home, stateObj, true)}</div>

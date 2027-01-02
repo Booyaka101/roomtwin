@@ -30,67 +30,74 @@
     <meta property="og:image" content="https://booyaka101.github.io/roomtwin/tap-the-lamp.gif" />
     <meta property="og:image:alt" content="Tapping a lamp's pin in a 3D scan of a room turns that part of the room off and on with it." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#111110" />
+    <meta name="theme-color" content="#0c0c0d" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Crect x='0.75' y='0.75' width='14.5' height='14.5' rx='2' stroke='%23161614' stroke-width='1.25' fill='%23f6f5f0'/%3E%3Crect x='3' y='3' width='5.5' height='5.5' rx='0.75' fill='%23c24d2c'/%3E%3Cline x1='10.25' y1='3.5' x2='13' y2='3.5' stroke='%23161614' stroke-width='1.25'/%3E%3Cline x1='10.25' y1='6.5' x2='13' y2='6.5' stroke='%23161614' stroke-width='1.25'/%3E%3Cline x1='3' y1='11.5' x2='13' y2='11.5' stroke='%23161614' stroke-width='1.25'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Crect x='0.75' y='0.75' width='14.5' height='14.5' rx='2' stroke='%23111113' stroke-width='1.25' fill='%23f8f8f9'/%3E%3Crect x='3' y='3' width='5.5' height='5.5' rx='0.75' fill='%23d94e2a'/%3E%3Cline x1='10.25' y1='3.5' x2='13' y2='3.5' stroke='%23111113' stroke-width='1.25'/%3E%3Cline x1='10.25' y1='6.5' x2='13' y2='6.5' stroke='%23111113' stroke-width='1.25'/%3E%3Cline x1='3' y1='11.5' x2='13' y2='11.5' stroke='%23111113' stroke-width='1.25'/%3E%3C/svg%3E"
     />
     <style>
-      /* Booyaka Instrument Design System - Warm Stone Light / Matte Carbon Dark */
+      /* Booyaka Design System v3 - Pure Paper Light / Crisp Obsidian Dark */
       :root {
         color-scheme: light dark;
-        --bg: #f6f5f0;
+        --bg: #f8f8f9;
         --surface: #ffffff;
-        --surface-subtle: #eeece5;
-        --surface-hover: #e7e4dc;
-        --border: #dfddd4;
-        --border-strong: #c8c5b9;
-        --ink: #161614;
-        --ink-2: #5c5a54;
-        --ink-3: #838077;
+        --surface-2: #ffffff;
+        --surface-subtle: #f1f1f3;
+        --surface-hover: #e8e8ec;
+        --border: rgba(15, 15, 20, 0.08);
+        --border-strong: rgba(15, 15, 20, 0.16);
+        --ink: #111113;
+        --ink-2: #52525b;
+        --ink-3: #71717a;
 
-        --accent: #c24d2c;
-        --accent-hover: #a83f21;
-        --accent-soft: #f7e6e0;
-        --accent-ink: #7d2c15;
+        --accent: #d94e2a;
+        --accent-hover: #c2411f;
+        --accent-soft: rgba(217, 78, 42, 0.10);
+        --accent-ink: #9f3216;
         --on-accent: #ffffff;
 
-        --forest: #1f6f4a;
-        --forest-soft: #e4f2eb;
-        --forest-ink: #144a31;
-        --ochre: #a16207;
-        --ochre-soft: #f6edd6;
-        --ochre-ink: #6b4104;
-        --crimson: #b42318;
-        --crimson-soft: #fae7e5;
-        --crimson-ink: #7a1710;
-        --steel: #2a5d8a;
-        --steel-soft: #e6eff7;
-        --steel-ink: #1c3f5e;
-        --pause: #5c5a54;
+        --forest: #15803d;
+        --forest-soft: rgba(21, 128, 61, 0.10);
+        --forest-ink: #14532d;
+        --ochre: #b45309;
+        --ochre-soft: rgba(180, 83, 9, 0.11);
+        --ochre-ink: #78350f;
+        --crimson: #dc2626;
+        --crimson-soft: rgba(220, 38, 38, 0.10);
+        --crimson-ink: #991b1b;
+        --steel: #0369a1;
+        --steel-soft: rgba(3, 105, 161, 0.10);
+        --steel-ink: #0c4a6e;
+        --pause: #52525b;
+        --pause-soft: #f1f1f3;
+        --pause-ink: #27272a;
 
-        --switch-off: #d3d0c5;
+        --switch-off: #d4d4d8;
         --switch-thumb: #ffffff;
-        --scrim: rgba(22, 22, 20, 0.42);
-        --radius-sm: 4px;
-        --radius: 6px;
+        --dot-grid: rgba(15, 15, 20, 0.06);
+        --scrim: rgba(15, 15, 20, 0.34);
+        --shadow-sm: 0 1px 2px rgba(15, 15, 20, 0.05);
+        --shadow-md: 0 10px 28px rgba(15, 15, 20, 0.10);
+        --radius-sm: 6px;
+        --radius: 10px;
+        --radius-lg: 12px;
         --topbar-h: 46px;
         --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-        /* Map Home Assistant card variables cleanly into Booyaka tokens */
+        /* Map Home Assistant card variables cleanly into Booyaka v3 tokens */
         --primary-color: var(--accent);
         --text-primary-color: var(--on-accent);
         --primary-text-color: var(--ink);
         --secondary-text-color: var(--ink-2);
         --divider-color: var(--border);
-        --card-background-color: var(--surface);
+        --card-background-color: var(--surface-2);
         --secondary-background-color: var(--surface-subtle);
         --error-color: var(--crimson);
         --warning-color: var(--ochre);
         --code-font-family: var(--font-mono);
-        --state-active-color: #d49421;
-        --state-light-active-color: #d49421;
+        --state-active-color: #d97706;
+        --state-light-active-color: #d97706;
         --state-cover-active-color: var(--steel);
         --state-fan-active-color: var(--forest);
         --state-lock-unlocked-color: var(--crimson);
@@ -109,81 +116,93 @@
 
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) {
-          --bg: #111110;
-          --surface: #181816;
-          --surface-subtle: #22221f;
-          --surface-hover: #2a2925;
-          --border: #2c2b27;
-          --border-strong: #3d3b35;
-          --ink: #efede8;
-          --ink-2: #9a968c;
-          --ink-3: #6e6b63;
+          --bg: #0c0c0d;
+          --surface: #131315;
+          --surface-2: #1a1a1d;
+          --surface-subtle: #1f1f23;
+          --surface-hover: #27272c;
+          --border: rgba(255, 255, 255, 0.08);
+          --border-strong: rgba(255, 255, 255, 0.15);
+          --ink: #f4f4f6;
+          --ink-2: #a1a1aa;
+          --ink-3: #7c7c86;
 
-          --accent: #e06c47;
-          --accent-hover: #ec7f5b;
-          --accent-soft: #2e1d17;
-          --accent-ink: #f7c4b3;
-          --on-accent: #111110;
+          --accent: #f06a43;
+          --accent-hover: #f5805d;
+          --accent-soft: rgba(240, 106, 67, 0.14);
+          --accent-ink: #ffb39b;
+          --on-accent: #0c0c0d;
 
-          --forest: #4eb882;
-          --forest-soft: #162a20;
-          --forest-ink: #b5e4cb;
-          --ochre: #e0a93b;
-          --ochre-soft: #2c2313;
-          --ochre-ink: #f3d9a1;
-          --crimson: #ea635b;
-          --crimson-soft: #301918;
-          --crimson-ink: #f9c0bc;
-          --steel: #6aa6d8;
-          --steel-soft: #182430;
-          --steel-ink: #c3ddf4;
-          --pause: #9a968c;
+          --forest: #34d399;
+          --forest-soft: rgba(52, 211, 153, 0.13);
+          --forest-ink: #a7f3d0;
+          --ochre: #fbbf24;
+          --ochre-soft: rgba(251, 191, 36, 0.14);
+          --ochre-ink: #fde68a;
+          --crimson: #f87171;
+          --crimson-soft: rgba(248, 113, 113, 0.14);
+          --crimson-ink: #fecaca;
+          --steel: #60a5fa;
+          --steel-soft: rgba(96, 165, 250, 0.14);
+          --steel-ink: #bfdbfe;
+          --pause: #a1a1aa;
+          --pause-soft: #1f1f23;
+          --pause-ink: #d4d4d8;
 
-          --switch-off: #35342f;
-          --switch-thumb: #efede8;
-          --scrim: rgba(0, 0, 0, 0.62);
-          --state-active-color: #e0a93b;
-          --state-light-active-color: #e0a93b;
+          --switch-off: #323238;
+          --switch-thumb: #f4f4f6;
+          --dot-grid: rgba(255, 255, 255, 0.06);
+          --scrim: rgba(0, 0, 0, 0.56);
+          --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+          --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.50);
+          --state-active-color: #fbbf24;
+          --state-light-active-color: #fbbf24;
         }
       }
 
       html[data-theme="dark"] {
         color-scheme: dark;
-        --bg: #111110;
-        --surface: #181816;
-        --surface-subtle: #22221f;
-        --surface-hover: #2a2925;
-        --border: #2c2b27;
-        --border-strong: #3d3b35;
-        --ink: #efede8;
-        --ink-2: #9a968c;
-        --ink-3: #6e6b63;
+        --bg: #0c0c0d;
+        --surface: #131315;
+        --surface-2: #1a1a1d;
+        --surface-subtle: #1f1f23;
+        --surface-hover: #27272c;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.15);
+        --ink: #f4f4f6;
+        --ink-2: #a1a1aa;
+        --ink-3: #7c7c86;
 
-        --accent: #e06c47;
-        --accent-hover: #ec7f5b;
-        --accent-soft: #2e1d17;
-        --accent-ink: #f7c4b3;
-        --on-accent: #111110;
+        --accent: #f06a43;
+        --accent-hover: #f5805d;
+        --accent-soft: rgba(240, 106, 67, 0.14);
+        --accent-ink: #ffb39b;
+        --on-accent: #0c0c0d;
 
-        --forest: #4eb882;
-        --forest-soft: #162a20;
-        --forest-ink: #b5e4cb;
-        --ochre: #e0a93b;
-        --ochre-soft: #2c2313;
-        --ochre-ink: #f3d9a1;
-        --crimson: #ea635b;
-        --crimson-soft: #301918;
-        --crimson-ink: #f9c0bc;
-        --steel: #6aa6d8;
-        --steel-soft: #182430;
-        --steel-ink: #c3ddf4;
-        --pause: #9a968c;
+        --forest: #34d399;
+        --forest-soft: rgba(52, 211, 153, 0.13);
+        --forest-ink: #a7f3d0;
+        --ochre: #fbbf24;
+        --ochre-soft: rgba(251, 191, 36, 0.14);
+        --ochre-ink: #fde68a;
+        --crimson: #f87171;
+        --crimson-soft: rgba(248, 113, 113, 0.14);
+        --crimson-ink: #fecaca;
+        --steel: #60a5fa;
+        --steel-soft: rgba(96, 165, 250, 0.14);
+        --steel-ink: #bfdbfe;
+        --pause: #a1a1aa;
+        --pause-soft: #1f1f23;
+        --pause-ink: #d4d4d8;
 
-        --switch-off: #35342f;
-        --switch-thumb: #efede8;
-        --scrim: rgba(0, 0, 0, 0.62);
-        --state-active-color: #e0a93b;
-        --state-light-active-color: #e0a93b;
+        --switch-off: #323238;
+        --switch-thumb: #f4f4f6;
+        --dot-grid: rgba(255, 255, 255, 0.06);
+        --scrim: rgba(0, 0, 0, 0.56);
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+        --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.50);
+        --state-active-color: #fbbf24;
+        --state-light-active-color: #fbbf24;
       }
 
       * {
@@ -242,8 +261,9 @@
         border-bottom: 1px solid var(--border);
         z-index: 30;
       }
+      html[data-embed="1"] [data-hide-embed],
       html[data-embed="1"] .topbar {
-        display: none;
+        display: none !important;
       }
       .topbar-left {
         display: flex;
@@ -384,6 +404,11 @@
         font-weight: 600;
         transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
       }
+      .icon-btn svg {
+        width: 15px;
+        height: 15px;
+        display: block;
+      }
       .icon-btn:hover {
         color: var(--ink);
         border-color: var(--border-strong);
@@ -391,16 +416,23 @@
       }
       .gh-link {
         height: 28px;
-        padding: 0 9px;
+        padding: 0 10px;
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
         background: var(--surface);
         color: var(--ink-2);
         display: inline-flex;
         align-items: center;
+        gap: 6px;
         font-size: 12px;
         font-weight: 600;
         text-decoration: none;
+        transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+      }
+      .gh-link svg {
+        width: 13px;
+        height: 13px;
+        display: block;
       }
       .gh-link:hover {
         color: var(--ink);
@@ -425,7 +457,7 @@
       }
       .metric-seg {
         display: inline-flex;
-        align-items: baseline;
+        align-items: center;
         gap: 6px;
         padding-right: 14px;
         white-space: nowrap;
@@ -448,20 +480,41 @@
       .metric-ok {
         color: var(--forest);
       }
+      .metric-meter {
+        display: inline-block;
+        width: 44px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        overflow: hidden;
+        vertical-align: middle;
+      }
+      .metric-meter > span {
+        display: block;
+        height: 100%;
+        width: 0%;
+        border-radius: inherit;
+        background: var(--forest);
+        transition: width 0.2s ease;
+      }
 
       /* Flush Hairline Workspace */
       .workspace {
         flex: 1;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 336px;
+        grid-template-columns: minmax(0, 1fr) 340px;
         min-height: 0;
       }
       .stage-col {
         display: flex;
         flex-direction: column;
         min-width: 0;
-        padding: 16px;
-        gap: 12px;
+        padding: 18px 20px;
+        gap: 14px;
+        background-color: var(--bg);
+        background-image: radial-gradient(circle, var(--dot-grid) 1px, transparent 1px);
+        background-size: 24px 24px;
       }
       .stage-head {
         display: flex;
@@ -483,9 +536,10 @@
         color: var(--ink-2);
       }
       .card-frame {
-        border: 1px solid var(--border-strong);
+        border: 1px solid var(--border);
         border-radius: var(--radius);
-        background: var(--surface);
+        background: var(--surface-2);
+        box-shadow: var(--shadow-sm);
         overflow: hidden;
       }
       #card {
@@ -504,12 +558,16 @@
         list-style: none;
       }
       .gestures li {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
         font-size: 12px;
         color: var(--ink-2);
-        background: var(--surface);
+        background: var(--surface-2);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
-        padding: 4px 9px;
+        box-shadow: var(--shadow-sm);
+        padding: 4px 10px;
       }
       .gestures b,
       .gestures kbd {
@@ -519,17 +577,18 @@
       kbd {
         font-family: var(--font-mono);
         font-size: 11px;
-        padding: 1px 4px;
+        padding: 1px 5px;
         border: 1px solid var(--border-strong);
-        border-radius: 3px;
+        border-radius: 4px;
         background: var(--surface-subtle);
       }
 
       /* YAML Panel */
       .yaml-panel {
-        border: 1px solid var(--border-strong);
+        border: 1px solid var(--border);
         border-radius: var(--radius);
-        background: var(--surface);
+        background: var(--surface-2);
+        box-shadow: var(--shadow-sm);
         overflow: hidden;
       }
       .yaml-bar {
@@ -567,6 +626,13 @@
         padding: 12px 14px;
         border-bottom: 1px solid var(--border);
       }
+      .rail-sec-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
       .sec-title {
         margin: 0 0 8px;
         font-family: var(--font-mono);
@@ -575,6 +641,31 @@
         letter-spacing: 0.09em;
         text-transform: uppercase;
         color: var(--ink-3);
+      }
+      .rail-sec-head .sec-title {
+        margin: 0;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 7px;
+        border-radius: var(--radius-sm);
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 10.5px;
+        font-weight: 600;
+        background: var(--forest-soft);
+        color: var(--forest-ink);
+        white-space: nowrap;
+      }
+      .status-pill.is-idle {
+        background: var(--pause-soft);
+        color: var(--pause-ink);
+      }
+      .status-pill.is-alert {
+        background: var(--crimson-soft);
+        color: var(--crimson-ink);
       }
       .rail-note {
         margin: 0 0 10px;
@@ -594,6 +685,10 @@
         padding: 8px 10px 8px 9px;
         border-bottom: 1px solid var(--border);
         border-left: 3px solid var(--border-strong);
+        transition: background 0.1s ease;
+      }
+      .entity-row:hover {
+        background: var(--surface-subtle);
       }
       .entity-row[data-severity="ok"] {
         border-left-color: var(--forest);
@@ -619,7 +714,7 @@
         color: var(--ink-2);
       }
       .icon.active {
-        color: #111110;
+        color: #0c0c0d;
         background: var(--c);
         border-color: var(--c);
       }
@@ -671,7 +766,7 @@
         white-space: nowrap;
         transition: background 0.12s ease, border-color 0.12s ease;
       }
-      .btn:hover {
+      .btn:hover:not(:disabled) {
         background: var(--surface-hover);
         border-color: var(--accent);
       }
@@ -681,10 +776,18 @@
         color: var(--on-accent);
         text-decoration: none;
       }
-      .btn.primary:hover {
+      .btn.primary:hover:not(:disabled) {
         background: var(--accent-hover);
         border-color: var(--accent-hover);
         text-decoration: none;
+      }
+      .btn:disabled,
+      .btn.primary:disabled {
+        background: var(--surface-subtle);
+        color: var(--ink-3);
+        border: 1px solid var(--border);
+        opacity: 1;
+        cursor: not-allowed;
       }
       .sw-control {
         position: relative;
@@ -760,12 +863,13 @@
         color: var(--ink-3);
       }
 
-      /* Native Modal Dialog (zero blur, 1px hairline border) */
+      /* Native Modal Dialog (crisp elevation, translucent hairline border) */
       dialog {
-        background: var(--surface);
+        background: var(--surface-2);
         color: var(--ink);
         border: 1px solid var(--border-strong);
         border-radius: var(--radius);
+        box-shadow: var(--shadow-md);
         width: min(360px, calc(100vw - 32px));
         padding: 14px 16px 16px;
       }
@@ -845,16 +949,26 @@
         padding: 12px 14px;
         border: 1px solid var(--border-strong);
         border-radius: var(--radius);
-        background: var(--surface);
+        background: var(--surface-2);
+        box-shadow: var(--shadow-md);
         color: var(--ink);
         z-index: 40;
       }
       .shortcuts-popover:not(:popover-open):not(.open) {
         display: none;
       }
+      .shortcuts-popover h2 {
+        margin: 0;
+        padding-bottom: 7px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
       .shortcuts-popover ul {
         list-style: none;
-        margin: 8px 0 0;
+        margin: 4px 0 0;
         padding: 0;
       }
       .shortcuts-popover li {
@@ -863,7 +977,6 @@
         justify-content: space-between;
         gap: 10px;
         padding: 5px 0;
-        border-top: 1px solid var(--border);
         font-size: 12px;
         color: var(--ink-2);
       }
@@ -873,9 +986,10 @@
         left: 50%;
         bottom: 18px;
         transform: translate(-50%, 100px);
-        background: var(--surface);
+        background: var(--surface-2);
         border: 1px solid var(--border-strong);
-        border-left: 3px solid var(--accent);
+        border-left: 2px solid var(--accent);
+        box-shadow: var(--shadow-md);
         color: var(--ink);
         padding: 9px 14px;
         border-radius: var(--radius-sm);
@@ -941,16 +1055,37 @@
           <span class="telem-seg"><span class="telem-dot" aria-hidden="true"></span>WEBGL2</span>
           <span class="telem-seg">SPARK 2.5</span>
         </div>
-        <button class="icon-btn" id="shortcuts-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
-        <button class="icon-btn" id="theme-btn" type="button" title="Toggle light or dark theme" aria-label="Toggle theme">◐</button>
-        <a class="gh-link" href="https://github.com/Booyaka101/roomtwin">GitHub</a>
+        <button class="icon-btn" id="shortcuts-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M6.2 6.3a1.9 1.9 0 0 1 3.6.7c0 1.2-1.8 1.4-1.8 2.6" />
+            <circle cx="8" cy="11.6" r="0.5" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <button class="icon-btn" id="theme-btn" type="button" title="Toggle light or dark theme" aria-label="Toggle theme">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z" />
+          </svg>
+        </button>
+        <a class="gh-link" href="https://github.com/Booyaka101/roomtwin">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 3.5H3.75a1 1 0 0 0-1 1v7.75a1 1 0 0 0 1 1h7.75a1 1 0 0 0 1-1V9.5" />
+            <path d="M9.5 2.75h3.75V6.5" />
+            <path d="M13.25 2.75 7.5 8.5" />
+          </svg>
+          GitHub
+        </a>
       </div>
     </header>
 
-    <div class="metric-bar" id="metric-bar" aria-label="Room telemetry">
+    <div class="metric-bar" id="metric-bar" aria-label="Room telemetry" data-hide-embed>
       <span class="metric-seg"><span class="metric-k">Engine</span><span class="metric-v">Spark 2.5.0</span></span>
       <span class="metric-seg"><span class="metric-k">Transport</span><span class="metric-v" id="m-mode">stream-spz</span></span>
-      <span class="metric-seg"><span class="metric-k">Lights</span><span class="metric-v metric-ok" id="m-lights">0/0</span></span>
+      <span class="metric-seg">
+        <span class="metric-k">Lights</span>
+        <span class="metric-v metric-ok" id="m-lights">0/0</span>
+        <span class="metric-meter" aria-hidden="true"><span id="m-lights-bar"></span></span>
+      </span>
       <span class="metric-seg"><span class="metric-k">Pins</span><span class="metric-v" id="m-pins">0</span></span>
       <span class="metric-seg"><span class="metric-k">Ambient</span><span class="metric-v" id="m-ambient">Day</span></span>
       <span class="metric-seg"><span class="metric-k">Renders</span><span class="metric-v" id="m-renders">0</span></span>
@@ -988,7 +1123,10 @@
 
       <aside class="inspector">
         <div class="rail-sec">
-          <h2 class="sec-title">01 / Simulated Home</h2>
+          <div class="rail-sec-head">
+            <h2 class="sec-title">01 / Simulated Home</h2>
+            <span class="status-pill is-idle" id="home-summary">0 active</span>
+          </div>
           <p class="rail-note">Flip switches or sensors here to watch the 3D room and pins follow in real time.</p>
           <ul class="entity-list" id="home-list"></ul>
         </div>
@@ -1001,7 +1139,7 @@
     </div>
 
     <div id="shortcuts-popover" class="shortcuts-popover" popover>
-      <h2 class="sec-title" style="margin: 0">Keyboard Shortcuts</h2>
+      <h2 class="sec-title"><span>Keyboard Shortcuts</span><kbd>Esc</kbd></h2>
       <ul>
         <li><span>Switch camera view</span><span><kbd>1</kbd> - <kbd>9</kbd></span></li>
         <li><span>Reset default view</span><span><kbd>Home</kbd></span></li>

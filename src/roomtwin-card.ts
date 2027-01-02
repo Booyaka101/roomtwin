@@ -1020,14 +1020,14 @@ export class RoomTwinCard extends LitElement {
   static styles = css`
     :host {
       display: block;
-      --_accent: var(--primary-color, var(--accent, #c24d2c));
+      --_accent: var(--primary-color, var(--accent, #d94e2a));
       --_on-accent: var(--text-primary-color, var(--on-accent, #ffffff));
-      --_hud-bg: var(--roomtwin-pin-background, rgba(17, 17, 16, 0.88));
-      --_hud-fg: var(--roomtwin-pin-text-color, #efede8);
-      --_hud-border: rgba(239, 237, 232, 0.16);
-      --_hud-border-strong: rgba(239, 237, 232, 0.28);
-      --_err: var(--error-color, var(--crimson, #ea635b));
-      --_warn: var(--warning-color, var(--ochre, #e0a93b));
+      --_hud-bg: var(--roomtwin-pin-background, rgba(19, 19, 21, 0.88));
+      --_hud-fg: var(--roomtwin-pin-text-color, #f4f4f6);
+      --_hud-border: rgba(255, 255, 255, 0.14);
+      --_hud-border-strong: rgba(255, 255, 255, 0.24);
+      --_err: var(--error-color, var(--crimson, #f87171));
+      --_warn: var(--warning-color, var(--ochre, #fbbf24));
       --_font-mono: var(--code-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
     }
     ha-card {
@@ -1037,7 +1037,7 @@ export class RoomTwinCard extends LitElement {
       position: relative;
       width: 100%;
       container-type: inline-size;
-      background: var(--roomtwin-stage-background, #111110);
+      background: var(--roomtwin-stage-background, #0c0c0d);
     }
     .canvas {
       position: absolute;
@@ -1069,7 +1069,7 @@ export class RoomTwinCard extends LitElement {
       bottom: 14px;
       transform: translateX(-50%);
       padding: 6px 12px;
-      border-radius: 4px;
+      border-radius: 6px;
       font-family: var(--_font-mono);
       font-size: 11.5px;
       white-space: nowrap;
@@ -1092,7 +1092,7 @@ export class RoomTwinCard extends LitElement {
       gap: 2px;
       max-width: calc(100% - 20px);
       padding: 3px;
-      border-radius: 6px;
+      border-radius: 8px;
       border: 1px solid var(--_hud-border);
       background: var(--_hud-bg);
       overflow-x: auto;
@@ -1116,7 +1116,7 @@ export class RoomTwinCard extends LitElement {
       gap: 5px;
       height: 28px;
       padding: 0 10px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid transparent;
       background: transparent;
       color: var(--_hud-fg);
@@ -1132,7 +1132,7 @@ export class RoomTwinCard extends LitElement {
         color 0.14s ease;
     }
     .view:hover {
-      background: rgba(239, 237, 232, 0.1);
+      background: rgba(255, 255, 255, 0.10);
       border-color: var(--_hud-border);
     }
     .view:focus-visible {
@@ -1193,7 +1193,7 @@ export class RoomTwinCard extends LitElement {
       min-width: var(--size);
       height: var(--size);
       padding: 3px;
-      border-radius: 6px;
+      border-radius: 8px;
       background: var(--_hud-bg);
       color: var(--_hud-fg);
       font-size: 12.5px;
@@ -1216,7 +1216,7 @@ export class RoomTwinCard extends LitElement {
       justify-content: center;
       width: calc(var(--size) - 8px);
       height: calc(var(--size) - 8px);
-      border-radius: 4px;
+      border-radius: 6px;
       transition:
         background-color 0.2s ease,
         color 0.2s ease;
@@ -1263,7 +1263,7 @@ export class RoomTwinCard extends LitElement {
     }
     .pin.active .bubble {
       background: var(--roomtwin-active);
-      color: #111110;
+      color: #0c0c0d;
     }
     .pin.alert .face {
       border-color: var(--_err);
@@ -1332,7 +1332,7 @@ export class RoomTwinCard extends LitElement {
       width: min(240px, 60%);
       height: 4px;
       border-radius: 2px;
-      background: rgba(239, 237, 232, 0.14);
+      background: rgba(255, 255, 255, 0.14);
       overflow: hidden;
     }
     .bar > div {
@@ -1347,7 +1347,7 @@ export class RoomTwinCard extends LitElement {
       font-weight: 600;
       padding: 7px 14px;
       border: 1px solid var(--_accent);
-      border-radius: 4px;
+      border-radius: 6px;
       background: var(--_accent);
       color: var(--_on-accent);
       cursor: pointer;
@@ -1368,7 +1368,7 @@ export class RoomTwinCard extends LitElement {
       width: 34px;
       height: 34px;
       padding: 0;
-      border-radius: 4px;
+      border-radius: 6px;
       cursor: pointer;
       transition:
         background-color 0.14s ease,
@@ -1376,7 +1376,7 @@ export class RoomTwinCard extends LitElement {
     }
     .tools button:hover {
       border-color: var(--_hud-border-strong);
-      background: rgba(34, 34, 31, 0.96);
+      background: rgba(39, 39, 44, 0.96);
     }
     .tools button.unsaved::after {
       content: "";
@@ -1408,7 +1408,7 @@ export class RoomTwinCard extends LitElement {
       height: 28px;
       box-sizing: border-box;
       padding: 0 10px 0 8px;
-      border-radius: 4px;
+      border-radius: 6px;
       border-left: 2px solid var(--_accent);
       font-family: var(--_font-mono);
       font-size: 11px;
@@ -1492,5 +1492,5 @@ if (!customElements.get("roomtwin-card")) {
     description: "A Gaussian splat of a real room with your lights and sensors pinned where they are.",
     documentationURL: "https://github.com/Booyaka101/roomtwin",
   });
-  console.info(`%c ROOMTWIN %c ${VERSION} `, "background:#c24d2c;color:#ffffff;font-weight:700", "");
+  console.info(`%c ROOMTWIN %c ${VERSION} `, "background:#d94e2a;color:#ffffff;font-weight:700", "");
 }

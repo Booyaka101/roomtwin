@@ -25,17 +25,17 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg">
-      <img alt="Release v0.5.1" src=".github/assets/btn-3-light.svg" height="34">
+      <img alt="Release v0.5.2" src=".github/assets/btn-3-light.svg" height="34">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Booyaka101/roomtwin/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/roomtwin?style=flat-square&labelColor=181816&color=c24d2c"></a>
-  <a href="https://github.com/Booyaka101/roomtwin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/roomtwin/ci.yml?branch=main&style=flat-square&label=CI&labelColor=181816&color=1f6f4a"></a>
-  <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-Dashboard-1f6f4a?style=flat-square&labelColor=181816"></a>
-  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2024.11%2B-5c5a54?style=flat-square&labelColor=181816"></a>
-  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-5c5a54?style=flat-square&labelColor=181816"></a>
+  <a href="https://github.com/Booyaka101/roomtwin/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/roomtwin?style=flat-square&labelColor=131315&color=d94e2a"></a>
+  <a href="https://github.com/Booyaka101/roomtwin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/roomtwin/ci.yml?branch=main&style=flat-square&label=CI&labelColor=131315&color=15803d"></a>
+  <a href="https://hacs.xyz"><img alt="HACS" src="https://img.shields.io/badge/HACS-Dashboard-15803d?style=flat-square&labelColor=131315"></a>
+  <a href="https://www.home-assistant.io/"><img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2024.11%2B-52525b?style=flat-square&labelColor=131315"></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-52525b?style=flat-square&labelColor=131315"></a>
 </p>
 
 <p align="center">
@@ -117,7 +117,7 @@ With [HACS](https://hacs.xyz):
 2. Add `https://github.com/Booyaka101/roomtwin` with type **Dashboard**.
 3. Open RoomTwin in HACS and download it. HACS registers the dashboard resource for you. Reload the browser.
 
-Manual install: download `roomtwin-card.js` from the [latest release](https://github.com/Booyaka101/roomtwin/releases/latest) and copy it to `/config/www/roomtwin-card.js`. Then under Settings, Dashboards, three-dot menu, Resources, add `/local/roomtwin-card.js?v=0.5.1` as a **JavaScript module**. The Resources entry only shows with Advanced mode turned on in your user profile. Change the `?v=` part whenever you replace the file, or browsers keep the old one. Any value works, the version number is just easy to remember.
+Manual install: download `roomtwin-card.js` from the [latest release](https://github.com/Booyaka101/roomtwin/releases/latest) and copy it to `/config/www/roomtwin-card.js`. Then under Settings, Dashboards, three-dot menu, Resources, add `/local/roomtwin-card.js?v=0.5.2` as a **JavaScript module**. The Resources entry only shows with Advanced mode turned on in your user profile. Change the `?v=` part whenever you replace the file, or browsers keep the old one. Any value works, the version number is just easy to remember.
 
 If your dashboards are in YAML mode, add the resource to `configuration.yaml` instead:
 
@@ -126,7 +126,7 @@ lovelace:
   resources:
     - url: /hacsfiles/roomtwin/roomtwin-card.js # installed with HACS
       type: module
-    # or, installed by hand: /local/roomtwin-card.js?v=0.5.1
+    # or, installed by hand: /local/roomtwin-card.js?v=0.5.2
 ```
 
 ### 4. Add the card and place your devices
@@ -333,9 +333,9 @@ A theme can set these, or card-mod on a single card:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `--roomtwin-pin-size` | `34px`, `30px` on cards 520px wide or less | Height of a pin. The icon scales with it. |
-| `--roomtwin-pin-background` | `rgba(17, 17, 16, 0.88)` | Background of the pin, around its icon. |
-| `--roomtwin-pin-text-color` | `#efede8` | Label colour, and the icon colour on pins that are off or idle. |
-| `--roomtwin-stage-background` | `#111110` | What shows behind the room while it loads and around its edges. |
+| `--roomtwin-pin-background` | `rgba(19, 19, 21, 0.88)` | Background of the pin, around its icon. |
+| `--roomtwin-pin-text-color` | `#f4f4f6` | Label colour, and the icon colour on pins that are off or idle. |
+| `--roomtwin-stage-background` | `#0c0c0d` | What shows behind the room while it loads and around its edges. |
 
 Active pins use Home Assistant's own state colours, like `--state-cover-open-color` or `--state-active-color`, so a theme that sets those changes the pins too. In a theme file the names go without the leading dashes:
 

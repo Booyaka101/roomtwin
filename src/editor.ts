@@ -1092,7 +1092,7 @@ export class RoomTwinEditor extends LitElement {
     return this.textField("Icon", "icon", placeholder);
   }
 
-  /** Custom tactile switch matching the Booyaka Instrument design system (zero OS blue checkbox chrome). */
+  /** Custom tactile switch matching the Booyaka v3 design system (zero OS blue checkbox chrome). */
   private toggleSwitch(label: string, checked: boolean, onChange: (checked: boolean) => void, sub?: string) {
     return html`<label class="switch-row">
       <span class="switch-copy">
@@ -1599,18 +1599,18 @@ export class RoomTwinEditor extends LitElement {
       padding: 12px 16px 16px;
       font-size: 13.5px;
       line-height: 1.45;
-      color: var(--primary-text-color, var(--ink, #161614));
+      color: var(--primary-text-color, var(--ink, #111113));
       background: var(--card-background-color, var(--surface, #ffffff));
-      border-top: 1px solid var(--divider-color, var(--border, #dfddd4));
-      --_accent: var(--primary-color, var(--accent, #c24d2c));
+      border-top: 1px solid var(--divider-color, var(--border, rgba(15, 15, 20, 0.08)));
+      --_accent: var(--primary-color, var(--accent, #d94e2a));
       --_on-accent: var(--text-primary-color, var(--on-accent, #ffffff));
       --_surface: var(--card-background-color, var(--surface, #ffffff));
-      --_subtle: var(--secondary-background-color, var(--surface-subtle, #eeece5));
-      --_border: var(--divider-color, var(--border, #dfddd4));
-      --_border-strong: var(--border-strong, var(--divider-color, #c8c5b9));
-      --_ink-2: var(--secondary-text-color, var(--ink-2, #5c5a54));
-      --_ink-3: var(--ink-3, var(--secondary-text-color, #838077));
-      --_err: var(--error-color, var(--crimson, #b42318));
+      --_subtle: var(--secondary-background-color, var(--surface-subtle, #f1f1f3));
+      --_border: var(--divider-color, var(--border, rgba(15, 15, 20, 0.08)));
+      --_border-strong: var(--border-strong, var(--divider-color, rgba(15, 15, 20, 0.16)));
+      --_ink-2: var(--secondary-text-color, var(--ink-2, #52525b));
+      --_ink-3: var(--ink-3, var(--secondary-text-color, #71717a));
+      --_err: var(--error-color, var(--crimson, #dc2626));
       --_font-mono: var(--code-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
       accent-color: var(--_accent);
     }
@@ -1634,7 +1634,7 @@ export class RoomTwinEditor extends LitElement {
     .task {
       margin-top: 0;
       padding: 10px 12px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--_border);
       border-left: 2px solid var(--_accent);
       background: var(--_subtle);
@@ -1672,7 +1672,7 @@ export class RoomTwinEditor extends LitElement {
       font-weight: 600;
       min-height: 32px;
       padding: 0 12px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--_border-strong);
       background: var(--_surface);
       color: inherit;
@@ -1737,7 +1737,7 @@ export class RoomTwinEditor extends LitElement {
       fill: var(--_accent);
     }
     .chip svg.light {
-      fill: var(--state-light-active-color, var(--ochre, #a16207));
+      fill: var(--state-light-active-color, var(--ochre, #b45309));
     }
     .chip.selected svg {
       fill: currentColor;
@@ -1805,7 +1805,7 @@ export class RoomTwinEditor extends LitElement {
       width: 34px;
       height: 18px;
       border-radius: 999px;
-      background: var(--switch-off, #838077);
+      background: var(--switch-off, #71717a);
       border: 1px solid var(--_border-strong);
       position: relative;
       transition: background 0.14s ease, border-color 0.14s ease;
@@ -1852,7 +1852,7 @@ export class RoomTwinEditor extends LitElement {
       font: inherit;
       font-size: 12.5px;
       padding: 6px 9px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--_border-strong);
       background: var(--_surface);
       color: inherit;
@@ -1896,7 +1896,7 @@ export class RoomTwinEditor extends LitElement {
       box-sizing: border-box;
       margin-top: 6px;
       padding: 8px;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid var(--_border-strong);
       background: var(--_subtle);
       color: inherit;
